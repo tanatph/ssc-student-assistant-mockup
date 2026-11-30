@@ -1175,6 +1175,9 @@
   function route() {
     const path = (location.hash.replace(/^#/, '') || '/').split('?')[0];
     const seg = path.split('/').filter(Boolean);
+    /* บัญชีที่ใช้รหัสผ่านเริ่มต้น (นำเข้าโดยเจ้าหน้าที่) ต้องตั้งรหัสผ่านใหม่ก่อนใช้งานส่วนอื่น */
+    const me = Store.currentUser();
+    if (me && me.mustChangePassword && seg[0] !== 'password') { location.replace('#/password'); return; }
     document.body.classList.remove('in-room');
     Store.pollFast(false);
     $('#moreSheet')?.classList.remove('open');

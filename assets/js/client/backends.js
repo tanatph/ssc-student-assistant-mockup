@@ -28,7 +28,7 @@ var LocalBackend = (function () {
     commit() { persist(); return Promise.resolve(); },
     async login(email, password, core) {
       email = email.trim().toLowerCase();
-      const u = store.getDb().users.find(x => (x.email === email || x.studentId === email) && x.password === hash(password));
+      const u = email && store.getDb().users.find(x => ((x.email && x.email === email) || (x.studentId && x.studentId === email)) && x.password === hash(password));
       if (!u) throw new Error('อีเมล/รหัสนิสิต หรือรหัสผ่านไม่ถูกต้อง');
       const block = core.loginBlock(u); if (block) throw new Error(block);
       ss.set(u.id); store.setUser(u.id);
@@ -47,6 +47,14 @@ var LocalBackend = (function () {
     async registerOfficer(data, core) {
       if (String(data.password || '').length < 8) throw new Error('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
       core._newOfficer(Object.assign({}, data, { passwordHash: hash(data.password) }));
+      persist();
+    },
+    async changePassword(oldPw, newPw) {
+      const u = store.getDb().users.find(x => x.id === ss.get());
+      if (!u || u.password !== hash(oldPw)) throw new Error('รหัสผ่านปัจจุบันไม่ถูกต้อง');
+      if (String(newPw).length < 8) throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
+      if (newPw === oldPw) throw new Error('กรุณาตั้งรหัสผ่านใหม่ที่ไม่ซ้ำกับรหัสผ่านเดิม');
+      u.password = hash(newPw); delete u.mustChangePassword; u.passwordChangedAt = Date.now();
       persist();
     },
     logout() { ss.set(null); store.setUser(null); },
@@ -120,6 +128,7 @@ var GasBackend = (function () {
     },
     async login(email, password) { const e = ++epoch; const r = await call({ action: 'login', args: [email, password] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
     async registerOfficer(data) { return call({ action: 'registerOfficer', args: [data] }); },
+    async changePassword(oldPw, newPw) { const e = epoch; apply(await call({ action: 'changePassword', args: [oldPw, newPw] }), true, e); },
     async register(data) { const e = ++epoch; const r = await call({ action: 'register', args: [data] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
     logout() { call({ action: 'logout' }).catch(() => {}); token.set(null); snap.clear(); epoch++; store.setUser(null); sync(false).catch(() => {}); },
     reset() { throw new Error('ระบบจริงไม่มีการรีเซ็ตข้อมูลสาธิต'); },

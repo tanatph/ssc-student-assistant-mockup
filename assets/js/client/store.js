@@ -43,6 +43,7 @@
     registerOfficer: (data) => backend.registerOfficer(data, S),
     register: (data) => backend.register(data, S).then(() => ctx.user()),
     logout: () => backend.logout(),
+    changePassword: (oldPw, newPw) => backend.changePassword(oldPw, newPw),
     reset: () => backend.reset(),
     fileUrl: (ref) => backend.fileUrl(ref),
     pollFast: (on) => backend.pollFast(on),
