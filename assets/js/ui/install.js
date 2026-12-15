@@ -57,7 +57,7 @@
 
   /* ---- ติดตั้งในคลิกเดียว (Chrome / Edge / Samsung Internet บน Android และคอมพิวเตอร์) ---- */
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); prompt = e; chrome(); if (location.hash === '#/install') page(); });
-  addEventListener('appinstalled', () => { prompt = null; U.toast('ติดตั้งแอปเรียบร้อย — เปิดได้จากหน้าจอหลัก'); chrome(); });
+  addEventListener('appinstalled', () => { prompt = null; U.toast('กำลังติดตั้ง… ไอคอนจะขึ้นใน 10–60 วินาที (ดูที่หน้ารวมแอป ปัดหน้าจอขึ้น)'); chrome(); });
   async function nativeInstall() {
     const p = prompt; prompt = null;
     p.prompt();
@@ -96,7 +96,10 @@
     done: phone(`<div class="ph-home">${'<i></i>'.repeat(7)}${hl(`<span class="ph-app sm"><img src="${iconSrc}" alt=""><span>นิสิตช่วยงาน SSC</span></span>`)}${'<i></i>'.repeat(4)}</div>`, 'home')
   };
   const S = (title, text, art) => ({ title, text, art });
-  const DONE = S('เสร็จแล้ว!', 'ไอคอน <b>นิสิตช่วยงาน SSC</b> จะอยู่บนหน้าจอหลัก — ครั้งต่อไปเปิดจากไอคอนนี้ได้เลย ใช้งานเต็มจอเหมือนแอปทั่วไป', ART.done);
+  /* ไอคอนไม่ขึ้นหน้าจอหลักทันทีเป็นเรื่องปกติ: Android สร้างแอปเบื้องหลัง ~10–60 วินาที และหลายรุ่นวางไว้ในหน้ารวมแอป */
+  const WHERE = P.ios ? 'ไอคอนจะอยู่ <b>หน้าสุดท้าย</b> ของหน้าจอหลัก (ปัดไปทางซ้ายจนสุด) หรือค้นหาคำว่า “นิสิต” ได้'
+    : 'รอประมาณ <b>10–60 วินาที</b> ให้เครื่องสร้างแอปเสร็จ แล้วดูที่ <b>หน้ารวมแอป</b> (ปัดหน้าจอขึ้น) — Samsung/Xiaomi/Oppo/Vivo มักไม่วางบนหน้าจอหลักให้เอง กดค้างที่ไอคอนแล้วลากมาวางได้';
+  const DONE = S('เสร็จแล้ว!', `หาไอคอน <b>นิสิตช่วยงาน SSC</b> — ${WHERE}`, ART.done);
   const GUIDES = {
     iosSafari: ['iPhone / iPad (Safari)', [
       S('แตะปุ่ม “แชร์”', 'แตะปุ่มแชร์ (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ที่แถบด้านล่างของ Safari — บน iPad อยู่มุมขวาบน', ART.iosShare),
