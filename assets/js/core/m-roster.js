@@ -40,7 +40,7 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
       const w = d.work;
       w.settings = Object.assign({}, WORK_DEFAULTS, w.settings);
       w.roster ||= {}; w.jobs ||= []; w.attendance ||= []; w.notifications ||= []; w.outbox ||= [];
-      w.reminded ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= [];
+      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= [];
       w.cert = Object.assign({ directorName: '', directorTitle: 'ผู้อำนวยการศูนย์กีฬาสิรินธร', signature: null, autoIssue: false }, w.cert);
     },
     get work() { return W().settings; },

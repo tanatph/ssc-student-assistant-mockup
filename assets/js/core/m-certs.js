@@ -49,6 +49,7 @@ defineCoreModule(['saveCertSettings', 'requestExit', 'cancelExit', 'rejectExit',
       const recs = W().attendance.filter(r => r.userId === e.userId && r.in && r.date <= e.lastDay);
       const minutes = recs.reduce((m, r) => m + (r.out ? Math.max(0, (r.out.ts - r.in.ts) / 6e4) : 0), 0);
       const dates = recs.map(r => r.date).sort();
+      const old = (W().attSummary || {})[e.userId] || { minutes: 0, days: 0 };   // ชั่วโมงจากข้อมูลที่ย้ายไปชีต archive แล้ว
       let removed = 0;
       Object.values(W().roster).forEach(r => { const n = r.shifts.length; r.shifts = r.shifts.filter(s => !(s.userId === e.userId && s.date > e.lastDay)); removed += n - r.shifts.length; });
       W().jobs.forEach(j => { j.takers = j.takers.filter(t => !(t.userId === e.userId && j.date > e.lastDay)); });
@@ -57,7 +58,7 @@ defineCoreModule(['saveCertSettings', 'requestExit', 'cancelExit', 'rejectExit',
       const cert = {
         id: ctx.uid(), no: `SSC ${String(seq).padStart(3, '0')}/${year}`, userId: e.userId,
         name: a.profile.fullName, studentId: a.profile.studentId, faculty: a.profile.faculty, position: pos,
-        from: dates[0] || U.dateKey(a.updatedAt), to: e.lastDay, hours: Math.round(minutes / 60), days: new Set(dates).size,
+        from: [old.first, dates[0]].filter(Boolean).sort()[0] || U.dateKey(a.updatedAt), to: e.lastDay, hours: Math.round((minutes + old.minutes) / 60), days: new Set(dates).size + old.days,
         academicYear: S.settings.academicYear, issuedAt: ctx.now(), issuedBy: by,
         signer: { name: c.directorName, title: c.directorTitle, signature: c.signature }
       };

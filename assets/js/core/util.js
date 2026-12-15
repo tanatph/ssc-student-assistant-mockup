@@ -65,3 +65,71 @@ var CoreUtil = (function () {
   };
   return U;
 })();
+
+/* ---------- ซิงก์แบบส่งเฉพาะส่วนที่เปลี่ยน (ระบบจริงบน Apps Script) ----------
+   server ประทับเลขรุ่น (_r) ให้ทุกรายการที่เปลี่ยนตอนบันทึก และจำรายการที่ถูกลบ (tombs)
+   เบราว์เซอร์ส่ง since = เลขรุ่นล่าสุดที่มี → server ตอบเฉพาะรายการที่ _r > since (delta) แล้วเบราว์เซอร์รวมเข้าข้อมูลเดิม */
+var CoreSync = (function () {
+  const work = (k) => ({ get: d => (d.work && d.work[k]) || [], arr: (d) => (d.work[k] ||= []) });
+  const TABLES = {
+    users: { get: d => d.users || [], arr: d => (d.users ||= []) },
+    applications: { get: d => d.applications || [], arr: d => (d.applications ||= []) },
+    announcements: { get: d => d.announcements || [], arr: d => (d.announcements ||= []) },
+    messages: { get: d => [].concat.apply([], Object.keys(d.chats || {}).map(r => d.chats[r].messages || [])), arr: (d, rec) => ((d.chats[rec.room] ||= { pinned: null, locked: false, messages: [] }).messages ||= []) },
+    jobs: work('jobs'), attendance: work('attendance'), notifications: work('notifications'), outbox: work('outbox'),
+    exits: work('exits'), swaps: work('swaps'), certs: work('certs')
+  };
+  /* ค่าแบบ key–value: อ่านจาก/เขียนลงข้อมูลตาม key */
+  const WORK_KEYS = ['settings', 'cert', 'reminded', 'attSummary'];
+  function kvGet(d, key) {
+    const i = key.indexOf(':'), p = i < 0 ? key : key.slice(0, i), id = key.slice(i + 1);
+    if (key === 'settings') return d.settings;
+    if (p.startsWith('work.')) return d.work[p.slice(5)];
+    if (p === 'chat') return d.chats[id] ? { pinned: d.chats[id].pinned, locked: d.chats[id].locked } : undefined;
+    if (p === 'reads') return (d.chatReads || {})[id];
+    if (p === 'roster') return d.work.roster[id];
+    if (p === 'face') return d.work.faces[id];
+    return undefined;
+  }
+  function kvSet(d, key, v) {
+    const i = key.indexOf(':'), p = i < 0 ? key : key.slice(0, i), id = key.slice(i + 1);
+    const put = (o, k) => { if (v == null) delete o[k]; else o[k] = v; };
+    if (key === 'settings') d.settings = v || {};
+    else if (p.startsWith('work.')) d.work[p.slice(5)] = v || {};
+    else if (p === 'chat') { if (v) Object.assign(d.chats[id] ||= { messages: [] }, v); }
+    else if (p === 'reads') put(d.chatReads ||= {}, id);
+    else if (p === 'roster') put(d.work.roster, id);
+    else if (p === 'face') put(d.work.faces, id);
+  }
+  /* server: ข้อมูลส่วนที่เปลี่ยนหลังรุ่น since — db = ข้อมูลจริง (มี _r), view = ข้อมูลที่ผู้ใช้คนนี้มีสิทธิ์เห็น */
+  function delta(db, view, since) {
+    const m = db.meta || {}, out = { sets: {}, kv: {}, del: [] };
+    Object.keys(TABLES).forEach(t => {
+      const fresh = {};
+      TABLES[t].get(db).forEach(r => { if ((r._r || 0) > since) fresh[r.id] = 1; });
+      const recs = TABLES[t].get(view).filter(r => fresh[r.id]);
+      if (recs.length) out.sets[t] = recs;
+    });
+    Object.keys(m.revs || {}).forEach(k => { if (m.revs[k] > since) { const v = kvGet(view, k); out.kv[k] = v === undefined ? null : v; } });
+    (m.tombs || []).forEach(x => { if (x.r > since) out.del.push({ t: x.t, id: x.id }); });
+    return out;
+  }
+  /* เบราว์เซอร์: รวม delta เข้าข้อมูลเดิม */
+  function merge(d, dl) {
+    d.chats ||= {}; d.work ||= {}; d.work.roster ||= {}; d.work.faces ||= {};
+    const rooms = {};
+    Object.keys(dl.sets || {}).forEach(t => (dl.sets[t] || []).forEach(rec => {
+      const a = TABLES[t].arr(d, rec), i = a.findIndex(x => x.id === rec.id);
+      if (i >= 0) a[i] = rec; else a.push(rec);
+      if (t === 'messages') rooms[rec.room] = 1;
+    }));
+    (dl.del || []).forEach(x => {
+      const lists = x.t === 'messages' ? Object.keys(d.chats).map(r => d.chats[r].messages || []) : [TABLES[x.t].arr(d, {})];
+      lists.forEach(a => { const i = a.findIndex(r => r.id === x.id); if (i >= 0) a.splice(i, 1); });
+    });
+    Object.keys(dl.kv || {}).forEach(k => kvSet(d, k, dl.kv[k]));
+    Object.keys(rooms).forEach(r => d.chats[r].messages.sort((a, b) => a.ts - b.ts));
+    return d;
+  }
+  return { TABLES, kvGet, kvSet, delta, merge };
+})();

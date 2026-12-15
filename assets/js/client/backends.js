@@ -72,12 +72,14 @@ var GasBackend = (function () {
   const TOKEN = 'ssc-token', SNAP = 'ssc-snap';
   let store, queue = Promise.resolve(), pending = 0, timer = null, fast = false;
   let epoch = 0;   // เพิ่มทุกครั้งที่เข้า/ออกระบบ — คำตอบที่ส่งก่อนหน้านั้นจะถูกทิ้ง (กันข้อมูลเก่าทับสถานะใหม่)
+  let rev = 0, scope = '';   // รุ่นข้อมูลที่มีอยู่ในเครื่อง — server ส่งมาเฉพาะส่วนที่เปลี่ยนหลังรุ่นนี้ (0 = ขอทั้งชุด)
   const files = new Map();
   const token = { get: () => { try { return localStorage.getItem(TOKEN); } catch (e) { return null; } }, set: (v) => { try { v ? localStorage.setItem(TOKEN, v) : localStorage.removeItem(TOKEN); } catch (e) {} } };
 
   const checked = (r) => { if (r && r.error) { if (r.code === 'AUTH') { token.set(null); snap.clear(); store.setUser(null); } throw new Error(r.error); } return r; };
   function call(payload) {
     payload.token = token.get();
+    payload.since = rev; payload.scope = scope;
     if (typeof google !== 'undefined' && google.script && google.script.run) {
       return new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).api(JSON.stringify(payload))).then(checked);
     }
@@ -89,12 +91,16 @@ var GasBackend = (function () {
   /* แคชข้อมูลล่าสุดไว้ในเครื่อง: เปิดเว็บครั้งถัดไปแสดงผลได้ทันที แล้วค่อยอัปเดตจาก server เบื้องหลัง */
   const snap = {
     get() { try { const c = JSON.parse(localStorage.getItem(SNAP) || 'null'); return c && c.tok === token.get() ? c : null; } catch (e) { return null; } },
-    set(r) { try { localStorage.setItem(SNAP, JSON.stringify({ tok: token.get(), snapshot: r.snapshot, me: r.me || null })); } catch (e) { snap.clear(); } },
+    set(me) { try { localStorage.setItem(SNAP, JSON.stringify({ tok: token.get(), snapshot: store.getDb(), me: me || null, rev, scope })); } catch (e) { snap.clear(); } },
     clear() { try { localStorage.removeItem(SNAP); } catch (e) {} }
   };
   function apply(r, silent, e) {
     if (e !== undefined && e !== epoch) return;
-    if (r.snapshot) { store.setDb(r.snapshot); snap.set(r); }
+    const d = r.delta, changed = !!r.snapshot || !!d && (Object.keys(d.sets).length || Object.keys(d.kv).length || d.del.length);
+    if (r.snapshot) store.setDb(r.snapshot);
+    else if (changed) store.setDb(CoreSync.merge(store.getDb(), d));
+    if (r.rev !== undefined) { rev = r.rev; scope = r.scope; }
+    if (changed) snap.set(r.me);
     store.setUser(r.me || null);
     if (!silent) store.emitRemote();
   }
@@ -112,7 +118,8 @@ var GasBackend = (function () {
       store = hooks;
       const c = snap.get();
       if (!c) { apply(await call({ action: 'sync' }), true); schedule(); return; }
-      apply(c, true);
+      rev = c.rev || 0; scope = c.scope || '';
+      apply({ snapshot: c.snapshot, me: c.me, rev, scope }, true);
       /* ข้อมูลจริงมาถึงแล้ว → แจ้งหน้าเว็บให้แสดงใหม่ (ssc-fresh) */
       const e = epoch;
       call({ action: 'sync' }).then(r => { apply(r, false, e); window.dispatchEvent(new Event('ssc-fresh')); }).catch(err => console.warn(err)).then(schedule);
@@ -123,14 +130,14 @@ var GasBackend = (function () {
       const e = epoch;
       queue = queue.then(() => call({ action: m.action, args: m.args, ids: m.ids }))
         .then(r => { pending--; if (!pending) apply(r, true, e); })
-        .catch(async (e) => { pending--; store.emitError(e); try { await sync(false); } catch (x) {} });
+        .catch(async (e) => { pending--; store.emitError(e); rev = 0; try { await sync(false); } catch (x) {} });   // ถูกปฏิเสธ → โหลดทั้งชุดใหม่ (ยกเลิกสิ่งที่แก้ในเครื่อง)
       return queue;
     },
-    async login(email, password) { const e = ++epoch; const r = await call({ action: 'login', args: [email, password] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
+    async login(email, password) { const e = ++epoch; rev = 0; const r = await call({ action: 'login', args: [email, password] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
     async registerOfficer(data) { return call({ action: 'registerOfficer', args: [data] }); },
     async changePassword(oldPw, newPw) { const e = epoch; apply(await call({ action: 'changePassword', args: [oldPw, newPw] }), true, e); },
-    async register(data) { const e = ++epoch; const r = await call({ action: 'register', args: [data] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
-    logout() { call({ action: 'logout' }).catch(() => {}); token.set(null); snap.clear(); epoch++; store.setUser(null); sync(false).catch(() => {}); },
+    async register(data) { const e = ++epoch; rev = 0; const r = await call({ action: 'register', args: [data] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
+    logout() { call({ action: 'logout' }).catch(() => {}); token.set(null); snap.clear(); epoch++; rev = 0; store.setUser(null); sync(false).catch(() => {}); },
     reset() { throw new Error('ระบบจริงไม่มีการรีเซ็ตข้อมูลสาธิต'); },
     /* ไฟล์ใน Google Drive ("drive:<id>") — ขอผ่าน API เพื่อตรวจสิทธิ์ แล้วแคชไว้ */
     fileUrl(ref) {
