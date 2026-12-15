@@ -41,8 +41,9 @@
 
   /* ---- service worker (เฉพาะแอป) ---- */
   if (PWA && 'serviceWorker' in navigator) {
-    let reloading = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+    // โหลดใหม่เฉพาะตอนอัปเดตเวอร์ชัน (ไม่ใช่ตอนติดตั้ง service worker ครั้งแรก)
+    let reloading = false, hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !reloading) { reloading = true; location.reload(); } hadController = true; });
     navigator.serviceWorker.register('sw.js').then(reg => {
       const offer = (w) => banner(`<span>${U.icon('download')} มีเวอร์ชันใหม่ของแอป</span><button type="button" class="btn btn-sm" data-go>อัปเดตเลย</button>`, () => w.postMessage('skipWaiting'));
       if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
