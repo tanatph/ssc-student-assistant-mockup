@@ -599,3 +599,14 @@ img.cert-seal { object-fit: contain; background: #fff; box-shadow: none; }
 .img-viewer img { max-width: 100%; max-height: 100%; border-radius: 8px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 .img-viewer button { all: unset; position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
 @media (max-width: 860px) { .composer .btn-icon { width: 38px; min-width: 38px; } }
+
+/* ---------- แอปบนมือถือ (PWA): แถบอัปเดต / แนะนำติดตั้งบน iPhone ---------- */
+.app-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 9000; width: min(520px, calc(100vw - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #1F2937; color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.25); animation: fadeUp .4s var(--ease-out) both; }
+.app-banner span { flex: 1; font-size: 14px; line-height: 1.45; display: flex; align-items: center; gap: 6px; }
+.app-banner.ios span { display: block; }
+.app-banner.ios span b { display: block; }
+.app-banner.ios svg { vertical-align: -3px; color: #93C5FD; }
+.app-banner img { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+.app-banner .btn-ghost { color: #fff; }
+@media (max-width: 860px) { .app-banner { bottom: calc(74px + env(safe-area-inset-bottom)); } }
