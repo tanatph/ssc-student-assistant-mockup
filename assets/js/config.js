@@ -10,6 +10,9 @@ var CONFIG = {
      ไม่ต้องใส่ถ้าเปิดหน้าเว็บผ่าน Apps Script โดยตรง (ระบบจะใช้ google.script.run) */
   API_URL: '',
 
+  /* ลิงก์แอปบนมือถือ (PWA บน GitHub Pages — สร้างด้วย npm run build:app) ใช้ในหน้า "ติดตั้งแอป" */
+  APP_URL: 'https://tanatph.github.io/ssc-student-assistant/',
+
   /* ความถี่ดึงข้อมูลใหม่จาก server (มิลลิวินาที) — หน้าแชทดึงถี่กว่า */
   POLL_MS: 30000,
   POLL_CHAT_MS: 6000

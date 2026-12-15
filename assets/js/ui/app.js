@@ -163,6 +163,8 @@
       items = [tab('#/', 'หน้าแรก', 'home', 0), tab('#/positions', 'ตำแหน่ง', 'users', 0, starts('#/positions')), tab('#/results', 'ประกาศผล', 'award', 0), tab('#/register', 'สมัคร', 'edit', 0)];
       more = [['#/login', 'เข้าสู่ระบบ', 'user']];
     }
+    // ติดตั้งแอปบนมือถือ (ui/install.js) — แสดงเป็นรายการแรกในเมนู
+    if (window.AppInstall && AppInstall.show()) more = [['#/install', 'ติดตั้งแอปบนมือถือ', 'download']].concat(more);
     const pub = links.map(([h, t]) => [h, t, h === '#/' ? 'home' : h === '#/positions' ? 'users' : h === '#/rules' ? 'file' : 'award']).concat([['#/verify', 'ตรวจสอบใบประกาศ', 'shield']]);
     const nav = $('#bottomNav');
     nav.innerHTML = items.join('') + `<button type="button" id="moreBtn">${icon('menu')}<span>เมนู</span>${u && u.role === 'admin' && notiN ? `<i class="dot-count">${notiN}</i>` : ''}</button>`;
@@ -441,6 +443,7 @@
         </form>
         ${forAdmin ? `<div class="divider">เจ้าหน้าที่ใหม่?</div><a class="btn btn-ghost btn-block" href="#/officer-register">${icon('users')} ลงทะเบียนเจ้าหน้าที่ (@g.swu.ac.th)</a>`
                    : `<div class="divider">ยังไม่มีบัญชี?</div><a class="btn btn-ghost btn-block" href="#/register">ลงทะเบียนสมัครใหม่</a>`}
+        ${window.AppInstall && AppInstall.show() ? `<a class="btn btn-soft btn-block mt-2" href="#/install">${icon('download')} ติดตั้งแอปบนมือถือ</a>` : ''}
         ${Store.mode === 'local' ? `<div class="demo-box mt-2"><b>บัญชีทดลอง (mock up)</b><br>
           ${forAdmin ? 'เจ้าหน้าที่: <code>admin@swu.ac.th</code> / <code>admin1234</code>'
                      : `ผู้สมัคร (รอแก้เอกสาร): <code>${esc(demoUser?.email || '')}</code><br>นิสิตช่วยงาน (ธุรการ): <code>${esc(Store.userOf(Store.staffOf('reception')[0] || {})?.email || '')}</code><br>รหัสผ่านทั้งสองบัญชี <code>demo1234</code>`}

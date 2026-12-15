@@ -600,13 +600,80 @@ img.cert-seal { object-fit: contain; background: #fff; box-shadow: none; }
 .img-viewer button { all: unset; position: absolute; top: 14px; right: 14px; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.14); color: #fff; cursor: pointer; }
 @media (max-width: 860px) { .composer .btn-icon { width: 38px; min-width: 38px; } }
 
-/* ---------- แอปบนมือถือ (PWA): แถบอัปเดต / แนะนำติดตั้งบน iPhone ---------- */
+/* ---------- แอปบนมือถือ (PWA): แถบแนะนำ/อัปเดต + หน้าวิธีติดตั้ง ---------- */
 .app-banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(16px, env(safe-area-inset-bottom)); z-index: 9000; width: min(520px, calc(100vw - 24px));
   display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #1F2937; color: #fff; box-shadow: 0 12px 30px rgba(0,0,0,.25); animation: fadeUp .4s var(--ease-out) both; }
-.app-banner span { flex: 1; font-size: 14px; line-height: 1.45; display: flex; align-items: center; gap: 6px; }
-.app-banner.ios span { display: block; }
-.app-banner.ios span b { display: block; }
-.app-banner.ios svg { vertical-align: -3px; color: #93C5FD; }
-.app-banner img { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+.app-banner > span { flex: 1; font-size: 13.5px; line-height: 1.45; display: flex; align-items: center; gap: 6px; }
+.app-banner > span b { display: block; font-size: 14.5px; }
+.app-banner img { width: 40px; height: 40px; border-radius: 10px; flex: none; background: #fff; }
+.app-banner:has(img) > span { display: block; }
 .app-banner .btn-ghost { color: #fff; }
 @media (max-width: 860px) { .app-banner { bottom: calc(74px + env(safe-area-inset-bottom)); } }
+.inst-card { display: grid; gap: 14px; }
+.inst-head { display: flex; align-items: center; gap: 14px; }
+.inst-head img { width: 64px; height: 64px; border-radius: 16px; box-shadow: 0 4px 14px rgba(16,24,40,.12); }
+.inst-link { display: flex; gap: 8px; }
+.inst-link .input { flex: 1; min-width: 0; font-size: 13px; }
+.inst-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.inst-steps li { display: grid; grid-template-columns: 110px 1fr; gap: 14px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 14px; }
+.inst-steps p { margin: 4px 0 0; font-size: 14px; line-height: 1.55; color: var(--muted); }
+details.card summary { cursor: pointer; }
+
+/* ป๊อปอัปสอนติดตั้งทีละขั้น */
+.wz-back .modal { max-width: 400px; width: calc(100vw - 24px); padding: 18px; }
+.wz { display: grid; gap: 12px; }
+.wz-head { display: flex; align-items: center; gap: 10px; }
+.wz-head img { width: 42px; height: 42px; border-radius: 11px; box-shadow: 0 2px 8px rgba(16,24,40,.12); }
+.wz-head > div { flex: 1; } .wz-head b { display: block; font-size: 15.5px; } .wz-head small { color: var(--muted); }
+.wz-dots { display: flex; gap: 6px; justify-content: center; }
+.wz-dots i { width: 8px; height: 8px; border-radius: 99px; background: #D9DCE1; transition: all .3s; }
+.wz-dots i.on { width: 22px; background: var(--red); } .wz-dots i.past { background: #F3A6A9; }
+.wz-art { display: grid; place-items: center; padding: 10px 0 4px; background: linear-gradient(180deg, #FFF5F5, #fff); border-radius: 14px; animation: fadeUp .35s var(--ease-out) both; }
+.wz-art .btn { width: auto; }
+.wz-title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 18px; }
+.wz-n { width: 28px; height: 28px; border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 14px; flex: none; }
+.wz-text { margin: 0; line-height: 1.6; color: var(--ink); }
+.wz-nav { display: flex; justify-content: space-between; gap: 8px; }
+.wz-nav .btn { min-width: 110px; }
+.wz-never { display: flex; gap: 6px; align-items: center; justify-content: center; font-size: 13px; color: var(--muted); }
+
+/* จำลองหน้าจอมือถือ */
+.ph-phone { width: 150px; height: 210px; border-radius: 22px; padding: 7px; background: #1F2937; box-shadow: 0 10px 24px rgba(16,24,40,.18); }
+.ph-phone.wide { width: 230px; height: 150px; border-radius: 12px; }
+.wz-art.sm { padding: 6px 0; } .wz-art.sm .ph-phone { transform: scale(.62); margin: -38px -26px; } .wz-art.sm .ph-phone.wide { margin: -26px -40px; }
+.ph-screen { position: relative; height: 100%; border-radius: 16px; background: #fff; overflow: hidden; display: flex; flex-direction: column; font-size: 10.5px; color: #374151; }
+.ph-phone.wide .ph-screen { border-radius: 7px; }
+.ph-page { flex: 1; padding: 12px 10px; display: grid; gap: 7px; align-content: start; }
+.ph-page.dim { opacity: .35; }
+.ph-line { display: block; height: 7px; border-radius: 4px; background: #E5E7EB; } .ph-line.s { width: 60%; }
+.ph-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 9px; background: #F3F4F6; font-size: 12px; }
+.ph-bar.bottom { margin-top: auto; border-top: 1px solid #E5E7EB; }
+.ph-bar.top { border-bottom: 1px solid #E5E7EB; }
+.ph-bar svg, .ph-ic svg { width: 16px; height: 16px; display: block; }
+.ph-url { flex: 1; background: #fff; border-radius: 99px; padding: 3px 8px; font-size: 9.5px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-url.wide { display: block; text-align: center; }
+.ph-dots { font-size: 15px; line-height: 1; padding: 0 2px; }
+.ph-link { color: #2563EB; } .ph-link.b { font-weight: 700; }
+.ph-sheet, .ph-menu { margin-top: auto; background: #F9FAFB; border-top: 1px solid #E5E7EB; border-radius: 12px 12px 0 0; padding: 6px; display: grid; gap: 3px; }
+.ph-menu { margin: 0 0 0 auto; width: 82%; border-radius: 0 0 0 12px; border: 1px solid #E5E7EB; box-shadow: 0 6px 14px rgba(0,0,0,.1); }
+.ph-menu.up { margin: auto 0 0 auto; border-radius: 12px 0 0 0; }
+.ph-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 7px; background: #fff; border-radius: 7px; font-size: 10px; }
+.ph-app { display: grid; justify-items: center; gap: 5px; padding: 16px 0; font-size: 10px; font-weight: 600; }
+.ph-app img { width: 46px; height: 46px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.ph-app.sm { padding: 4px 0; font-size: 8px; } .ph-app.sm img { width: 30px; height: 30px; border-radius: 8px; }
+.ph-dialog { position: absolute; left: 10px; right: 10px; top: 50%; transform: translateY(-50%); background: #fff; border-radius: 12px; padding: 10px; box-shadow: 0 8px 20px rgba(0,0,0,.25); display: grid; gap: 4px; font-size: 11px; }
+.ph-btns { display: flex; justify-content: flex-end; gap: 10px; color: #2563EB; font-weight: 600; } .ph-btns .b { color: #fff; background: #2563EB; padding: 3px 9px; border-radius: 99px; }
+.ph-safari { font-weight: 700; color: #2563EB; font-size: 12px; }
+.ph-phone.home .ph-screen { background: linear-gradient(160deg, #FBCFE8, #BFDBFE); }
+.ph-home { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px 6px; padding: 14px 9px; align-content: start; }
+.ph-home > i { width: 26px; height: 26px; border-radius: 7px; background: rgba(255,255,255,.65); justify-self: center; }
+.ph-home .ph-hit { justify-self: center; }
+.ph-home .ph-app.sm span { font-size: 6.5px; white-space: nowrap; }
+.ph-home .ph-app.sm { padding: 0; } .ph-home .ph-app.sm img { width: 26px; height: 26px; border-radius: 7px; }
+/* จุดที่ต้องแตะ: กรอบแดงกระพริบ */
+.ph-hit { position: relative; display: inline-flex; border-radius: 9px; box-shadow: 0 0 0 2px var(--red); animation: phPulse 1.3s ease-in-out infinite; }
+.ph-row.ph-hit, .ph-hit > .ph-row { width: 100%; }
+.ph-sheet .ph-hit, .ph-menu .ph-hit { display: flex; }
+.ph-hit > .ph-row { background: #FEE2E2; font-weight: 700; color: var(--red); }
+@keyframes phPulse { 0%, 100% { box-shadow: 0 0 0 2px var(--red), 0 0 0 0 rgba(215,25,32,.45); } 50% { box-shadow: 0 0 0 2px var(--red), 0 0 0 7px rgba(215,25,32,0); } }
+@media (prefers-reduced-motion: reduce) { .ph-hit { animation: none; } }
