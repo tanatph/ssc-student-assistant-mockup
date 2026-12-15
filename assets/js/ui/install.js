@@ -99,7 +99,9 @@
   /* ไอคอนไม่ขึ้นหน้าจอหลักทันทีเป็นเรื่องปกติ: Android สร้างแอปเบื้องหลัง ~10–60 วินาที และหลายรุ่นวางไว้ในหน้ารวมแอป */
   const WHERE = P.ios ? 'ไอคอนจะอยู่ <b>หน้าสุดท้าย</b> ของหน้าจอหลัก (ปัดไปทางซ้ายจนสุด) หรือค้นหาคำว่า “นิสิต” ได้'
     : 'รอประมาณ <b>10–60 วินาที</b> ให้เครื่องสร้างแอปเสร็จ แล้วดูที่ <b>หน้ารวมแอป</b> (ปัดหน้าจอขึ้น) — Samsung/Xiaomi/Oppo/Vivo มักไม่วางบนหน้าจอหลักให้เอง กดค้างที่ไอคอนแล้วลากมาวางได้';
-  const DONE = S('เสร็จแล้ว!', `หาไอคอน <b>นิสิตช่วยงาน SSC</b> — ${WHERE}`, ART.done);
+  /* Xiaomi / Redmi / POCO (MIUI, HyperOS): Chrome ไม่ได้รับสิทธิ์ "ทางลัดหน้าจอหลัก" โดยค่าเริ่มต้น → ติดตั้งแล้วไอคอนไม่ขึ้นเลย */
+  const XIAOMI = 'ตั้งค่า → แอป → จัดการแอป → <b>Chrome</b> → สิทธิ์อื่นๆ → <b>“ทางลัดหน้าจอหลัก”</b> → อนุญาต แล้วติดตั้งใหม่อีกครั้ง';
+  const DONE = S('เสร็จแล้ว!', `หาไอคอน <b>นิสิตช่วยงาน SSC</b> — ${WHERE}${P.android ? `<br><small class="muted">Xiaomi / Redmi / POCO ถ้าไอคอนไม่ขึ้นเลย: ${XIAOMI}</small>` : ''}`, ART.done);
   const GUIDES = {
     iosSafari: ['iPhone / iPad (Safari)', [
       S('แตะปุ่ม “แชร์”', 'แตะปุ่มแชร์ (สี่เหลี่ยมมีลูกศรชี้ขึ้น) ที่แถบด้านล่างของ Safari — บน iPad อยู่มุมขวาบน', ART.iosShare),
@@ -219,6 +221,12 @@
           <div class="inst-link"><input class="input" readonly value="${U.esc(link)}" aria-label="ลิงก์แอป"><button type="button" class="btn btn-ghost" id="instCopy">${U.icon('file')} คัดลอกลิงก์</button></div>
           <p class="small muted mb-0">${U.icon('shield')} ติดตั้งฟรี ไม่ต้องผ่าน Play Store / App Store · ข้อมูลเดียวกับระบบบนเว็บ · อัปเดตอัตโนมัติ</p>
         </div>
+        <details class="card mt-2"${P.android ? ' open' : ''}><summary><b>ติดตั้งแล้วแต่ไม่เห็นไอคอน?</b></summary><ol class="inst-help">
+          <li>รอ 10–60 วินาที (Android สร้างแอปเบื้องหลัง) แล้วค้นหาคำว่า <b>“นิสิต”</b> ในหน้ารวมแอป (ปัดหน้าจอขึ้น)</li>
+          <li><b>Xiaomi / Redmi / POCO:</b> ${XIAOMI}</li>
+          <li>Android: เปิดลิงก์ใน Chrome แล้วแตะ ⋮ — ถ้าเห็น “เปิดแอป” แปลว่าติดตั้งแล้ว ถ้ายังเห็น “ติดตั้งแอป” ให้ติดตั้งใหม่</li>
+          <li>iPhone: ไอคอนอยู่หน้าสุดท้ายของหน้าจอหลัก · ต้องติดตั้งผ่าน Safari เท่านั้น</li>
+        </ol></details>
         <details class="card mt-2"><summary><b>วิธีติดตั้งบนเครื่องอื่น</b></summary>${Object.keys(GUIDES).filter(k => k !== mine).map(k => `<h3 class="mt-2">${GUIDES[k][0]}</h3>${stepsHtml(GUIDES[k][1])}`).join('')}</details>
       </div></section>`;
     const w = U.$('#instWizard'); if (w) w.onclick = () => wizard(false);
