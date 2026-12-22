@@ -137,7 +137,9 @@ var GasBackend = (function () {
     async registerOfficer(data) { return call({ action: 'registerOfficer', args: [data] }); },
     async changePassword(oldPw, newPw) { const e = epoch; apply(await call({ action: 'changePassword', args: [oldPw, newPw] }), true, e); },
     async register(data) { const e = ++epoch; rev = 0; const r = await call({ action: 'register', args: [data] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
-    logout() { call({ action: 'logout' }).catch(() => {}); token.set(null); snap.clear(); epoch++; rev = 0; store.setUser(null); sync(false).catch(() => {}); },
+    /* คำสั่งพิเศษที่ไม่เปลี่ยนข้อมูลในระบบ (เช่น แจ้งเตือน push) */
+    rpc(action, args) { return call({ action, args: args || [] }); },
+    logout(endpoint) { call({ action: 'logout', args: endpoint ? [endpoint] : [] }).catch(() => {}); token.set(null); snap.clear(); epoch++; rev = 0; store.setUser(null); sync(false).catch(() => {}); },
     reset() { throw new Error('ระบบจริงไม่มีการรีเซ็ตข้อมูลสาธิต'); },
     /* ไฟล์ใน Google Drive ("drive:<id>") — ขอผ่าน API เพื่อตรวจสิทธิ์ แล้วแคชไว้ */
     fileUrl(ref) {
@@ -145,6 +147,9 @@ var GasBackend = (function () {
       if (!files.has(ref)) files.set(ref, call({ action: 'getFile', args: [ref] }).then(r => r.dataUrl).catch(e => { files.delete(ref); throw e; }));
       return files.get(ref);
     },
-    pollFast(on) { if (fast !== on) { fast = on; schedule(); } }
+    pollFast(on) { if (fast !== on) { fast = on; schedule(); } },
+    /* รอให้คำสั่งที่ค้างส่งถึง server ครบ (ใช้ก่อนอัปเดตแอป) */
+    flush() { return queue.catch(() => {}); },
+    busy() { return pending; }
   };
 })();

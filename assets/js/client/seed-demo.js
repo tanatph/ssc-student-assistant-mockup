@@ -120,6 +120,8 @@ function buildDemoDb(hash) {
 
   /* ---- ตารางเวร: เดือนก่อน + เดือนนี้ยืนยันแล้ว, เดือนหน้าเป็นฉบับร่าง ---- */
   const thisMonth = U.dateKey(Date.now()).slice(0, 7), prev = U.addMonth(thisMonth, -1), next = U.addMonth(thisMonth, 1), next2 = U.addMonth(thisMonth, 2);
+  // ตัวอย่างกะเช้า (12:30–20:30) — ระบบจริงแอดมินตั้งจำนวนเองที่ "ตั้งจำนวนคน"
+  db.work.settings.staffingMorning = { reception: { fitness: 1 }, trainer: { fitness: 1 }, lifeguard: { aquatic: 1 } };
   // เดือนก่อน/เดือนนี้/เดือนหน้า ยืนยันแล้ว (ลองแลกเวรได้) · เดือนถัดไปอีกเป็นฉบับร่าง (ลองจัดเวรได้)
   [prev, thisMonth, next].forEach(ym => { db.work.roster[ym] = { status: 'confirmed', generatedAt: U.at(ym + '-01', '09:00') - 7 * 864e5, confirmedAt: U.at(ym + '-01', '09:00') - 5 * 864e5, confirmedBy: adminId, shifts: S._generate(ym) }; });
   db.work.roster[next2] = { status: 'draft', generatedAt: Date.now() - 36e5, shifts: S._generate(next2) };
@@ -130,11 +132,12 @@ function buildDemoDb(hash) {
   [prev, thisMonth].forEach(ym => db.work.roster[ym].shifts.forEach(s => {
     k = (k * 48271) % 2147483647;
     const r = k / 2147483647;
-    if (s.date > today || (s.date === today && nowT < '16:40') || r < 0.03) return;
-    const inMin = 16 * 60 + 8 + Math.floor(r * 26) + (r > 0.93 ? 12 : 0), outMin = 20 * 60 + 24 + Math.floor((r * 997 % 1) * 14);
+    const def = S.shiftDef(s), st = +def.start.slice(0, 2) * 60 + +def.start.slice(3, 5);
+    if (s.date > today || (s.date === today && nowT < U.pad(Math.floor((st + 10) / 60)) + ':' + U.pad((st + 10) % 60)) || r < 0.03) return;
+    const inMin = st - 22 + Math.floor(r * 26) + (r > 0.93 ? 12 : 0), outMin = 20 * 60 + 24 + Math.floor((r * 997 % 1) * 14);
     const hm = (m) => `${U.pad(Math.floor(m / 60))}:${U.pad(m % 60)}`;
     const g = () => ({ lat: 14.1062 + (r - .5) * .002, lng: 100.9907 + (r - .5) * .002, acc: 12 + Math.round(r * 20), dist: Math.round(40 + r * 160), inside: true });
-    const rec = { id: uid(), userId: s.userId, date: s.date, kind: 'shift', ref: s.id, position: s.position, location: s.location, title: U.locName(s.location),
+    const rec = { id: uid(), userId: s.userId, date: s.date, kind: 'shift', ref: s.id, shift: def.id, position: s.position, location: s.location, title: `${U.locName(s.location)} (${def.name})`,
       in: Object.assign({ ts: U.at(s.date, hm(inMin)), face: { matched: true, distance: +(0.28 + r * 0.15).toFixed(2) }, photo: null }, g()) };
     if (s.date < today || nowT >= '20:40') rec.out = Object.assign({ ts: U.at(s.date, hm(outMin)), face: { matched: true, distance: +(0.3 + r * 0.12).toFixed(2) }, photo: null }, g());
     db.work.attendance.push(rec);
@@ -151,7 +154,7 @@ function buildDemoDb(hash) {
   db.work.outbox = [];   // ไม่นับอีเมลตอนสร้างข้อมูลตัวอย่าง
   // การ์ดตารางเวรเดือนนี้ในห้องนิสิตช่วยงาน (ตามเวลาที่ยืนยัน) แล้วเรียงข้อความตามเวลา
   db.chats.staff.messages.push({ id: uid(), room: 'staff', userId: adminId, ts: db.work.roster[thisMonth].confirmedAt, type: 'card',
-    card: { kind: 'roster', ref: thisMonth, title: `ตารางเวรเดือน${U.thMonth(thisMonth)} ยืนยันแล้ว`, text: 'เวลา 16:30–20:30 น. · กดเพื่อดูวันและสถานที่ทำงานของคุณ' } });
+    card: { kind: 'roster', ref: thisMonth, title: `ตารางเวรเดือน${U.thMonth(thisMonth)} ยืนยันแล้ว`, text: S.shiftsText() + ' · กดเพื่อดูวัน กะ และสถานที่ทำงานของคุณ' } });
   db.chats.staff.messages.sort((a, b) => a.ts - b.ts);
   // ตัวอย่างประกาศขอแลกเวร 1 รายการ (ธุรการ เดือนหน้า)
   const swapper = S.staffOf('reception')[2];

@@ -10,10 +10,10 @@ defineCoreModule(['requestSwap', 'cancelSwap', 'offerSwap', 'withdrawOffer', 'de
     for (const ym of Object.keys(W().roster)) { const r = W().roster[ym], s = r.shifts.find(x => x.id === id); if (s) return { ym, r, s }; }
     return null;
   };
-  const upcoming = (s) => { const t = U.dateKey(ctx.now()); return s.date > t || (s.date === t && U.timeOf(ctx.now()) < W().settings.shiftStart); };
+  const upcoming = (s) => { const t = U.dateKey(ctx.now()); return s.date > t || (s.date === t && U.timeOf(ctx.now()) < S.shiftDef(s).start); };
   const busyOn = (userId, date, exceptId) => Object.values(W().roster).some(r => r.shifts.some(x => x.userId === userId && x.date === date && x.id !== exceptId));
   const findSwap = (id) => { const x = W().swaps.find(v => v.id === id); need(x, 'ไม่พบประกาศแลกเวร'); return x; };
-  const label = (s) => `${U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${U.locShort(s.location)}`;
+  const label = (s) => `${U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' })} · ${S.shiftDef(s).name} · ${U.locShort(s.location)}`;
   const notify = (userId, title, body, ym) => S._notify(userId, { kind: 'swap', title, body, link: '#/work/roster/' + ym });
 
   /* ตรวจว่าข้อเสนอยังแลกได้จริง (เวรยังเป็นของเดิม ยังไม่ถึงวัน ไม่ชนวัน) */
@@ -55,7 +55,7 @@ defineCoreModule(['requestSwap', 'cancelSwap', 'offerSwap', 'withdrawOffer', 'de
       need(f && f.r.status === 'confirmed' && f.s.userId === u.id, 'ไม่ใช่เวรของคุณ');
       need(upcoming(f.s), 'เวรนี้ถึงเวลาทำงานแล้ว แลกไม่ได้');
       need(!W().swaps.some(x => x.shiftId === shiftId && S.swapState(x) === 'open'), 'ประกาศขอแลกเวรนี้ไว้แล้ว');
-      const x = { id: ctx.uid(), shiftId, ym: f.ym, date: f.s.date, location: f.s.location, position: f.s.position, userId: u.id,
+      const x = { id: ctx.uid(), shiftId, ym: f.ym, date: f.s.date, shift: f.s.shift || 'afternoon', location: f.s.location, position: f.s.position, userId: u.id,
         note: String(note || '').trim().slice(0, 200), status: 'open', offers: [], createdAt: ctx.now() };
       W().swaps.push(x);
       S.staffOf(x.position).forEach(a => { if (a.userId !== u.id) notify(a.userId, `${S.chatName(u.id)} ขอแลกเวร`, `${label(f.s)}${x.note ? ' — ' + x.note : ''}`, x.ym); });
@@ -101,20 +101,34 @@ defineCoreModule(['requestSwap', 'cancelSwap', 'offerSwap', 'withdrawOffer', 'de
       a.s.userId = o.userId;
       if (b) b.s.userId = x.userId;
       Object.assign(x, { status: 'done', closedAt: ctx.now(), acceptedUserId: o.userId, acceptedShiftId: o.shiftId,
-        giveYm: b ? b.ym : null, giveDate: b ? b.s.date : null, giveLocation: b ? b.s.location : null });
+        giveYm: b ? b.ym : null, giveDate: b ? b.s.date : null, giveShift: b ? (b.s.shift || 'afternoon') : null, giveLocation: b ? b.s.location : null });
       // ประกาศ/ข้อเสนออื่นที่ใช้เวรเหล่านี้ไม่ถูกต้องแล้ว
       W().swaps.forEach(v => {
         if (v === x || v.status !== 'open') return;
         if (b && v.shiftId === b.s.id) Object.assign(v, { status: 'cancelled', closedAt: ctx.now() });
         v.offers = v.offers.filter(p => p.shiftId !== x.shiftId && !(b && p.shiftId === b.s.id));
       });
-      const what = b ? `${label(a.s)} ⇄ ${label(b.s)}` : `${label(a.s)} (รับแทน)`;
-      notify(o.userId, 'แลกเวรสำเร็จ', `${S.chatName(x.userId)} ยืนยันแล้ว: ${what} — ตารางอัปเดตแล้ว`, x.ym);
-      S._email(o.userId, '[ศูนย์กีฬาสิรินธร] แลกเวรสำเร็จ', `แลกเวรกับ ${S.chatName(x.userId)} เรียบร้อย\n${b ? `คุณทำงานแทน: ${U.thDate(a.s.date)} ที่ ${U.locName(a.s.location)}\n${S.chatName(x.userId)} ทำงานแทน: ${U.thDate(b.s.date)} ที่ ${U.locName(b.s.location)}` : `คุณรับทำงาน ${U.thDate(a.s.date)} ที่ ${U.locName(a.s.location)}`}`, 'swap', {
-        table: S._shiftTable(o.userId, U.dateKey(ctx.now()), U.dateKey(ctx.now() + 30 * 864e5), 'เวรของคุณหลังแลก (30 วันข้างหน้า)'),
-        link: '#/work/roster/' + x.ym, button: 'ดูตารางเวร' });
-      x.offers.filter(p => p.userId !== o.userId).forEach(p => notify(p.userId, 'ประกาศแลกเวรปิดแล้ว', `${S.chatName(x.userId)} แลกกับคนอื่นแล้ว: ${label(x)}`, x.ym));
-      S._adminIds().forEach(id => S._notify(id, { kind: 'swap', title: `แลกเวร: ${S.chatName(x.userId)} ⇄ ${S.chatName(o.userId)}`, body: what, link: '#/admin/roster/' + x.ym }));
+      // แจ้งผลแลกเวร: ใครแลกกับใคร วันไหน พื้นที่ไหน → ทั้งสองคน + แอดมินทุกคน
+      const nA = S.chatName(x.userId), nB = S.chatName(o.userId);
+      const day = (s) => U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' });
+      const where = (s) => `${S.shiftLabel(s)} · ${U.locName(s.location)}`;
+      const lines = [`${nB} ทำงานแทน ${day(a.s)} · ${where(a.s)}`];
+      if (b) lines.push(`${nA} ทำงานแทน ${day(b.s)} · ${where(b.s)}`);
+      const pair = b ? `${nA} ⇄ ${nB}` : `${nB} รับเวรแทน ${nA}`;
+      const card = { title: `แลกเวรสำเร็จ — ฝ่าย${U.posTh(x.position)}`, rows: [['ผู้แลก', b ? `${nA} และ ${nB}` : `${nB} รับแทน ${nA}`],
+        [`${nB} ทำงาน`, `${U.thDate(a.s.date)} · ${where(a.s)}`]].concat(b ? [[`${nA} ทำงาน`, `${U.thDate(b.s.date)} · ${where(b.s)}`]] : []) };
+      const next30 = (uid) => S._shiftTable(uid, U.dateKey(ctx.now()), U.dateKey(ctx.now() + 30 * 864e5), 'เวรของคุณหลังแลก (30 วันข้างหน้า)');
+      [x.userId, o.userId].forEach(uid => {
+        notify(uid, `แลกเวรสำเร็จ: ${pair}`, lines.join('\n') + '\nตารางเวรอัปเดตแล้ว', x.ym);
+        S._email(uid, `[ศูนย์กีฬาสิรินธร] แลกเวรสำเร็จ: ${pair}`, `การแลกเวรได้รับการยืนยันแล้ว และตารางเวรอัปเดตเรียบร้อย\n${lines.join('\n')}`, 'swap',
+          { card, table: next30(uid), link: '#/work/roster/' + x.ym, button: 'ดูตารางเวร' });
+      });
+      x.offers.filter(p => p.userId !== o.userId).forEach(p => notify(p.userId, 'ประกาศแลกเวรปิดแล้ว', `${nA} แลกกับคนอื่นแล้ว: ${label(x)}`, x.ym));
+      S._adminIds().forEach(id => {
+        S._notify(id, { kind: 'swap', title: `แลกเวรสำเร็จ: ${pair} (ฝ่าย${U.posTh(x.position)})`, body: lines.join('\n'), link: '#/admin/roster/' + x.ym });
+        S._email(id, `[ศูนย์กีฬาสิรินธร] แจ้งแลกเวร: ${pair}`, `นิสิตช่วยงานแลกเวรกันสำเร็จ ระบบอัปเดตตารางเวรให้แล้ว\n${lines.join('\n')}`, 'swap',
+          { card, link: '#/admin/roster/' + x.ym, button: 'ดูตารางเวร' });
+      });
     }
   });
 });

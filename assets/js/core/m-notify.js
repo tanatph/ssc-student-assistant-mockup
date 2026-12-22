@@ -44,11 +44,10 @@ defineCoreModule(['readNotifications', 'runDailyReminders'], function (S, ctx, a
     },
     /* ตารางเวรของผู้ใช้ช่วงวันที่ (ใช้แนบอีเมล) */
     _shiftTable(userId, from, to, title) {
-      const w = W().settings;
       const rows = Object.values(W().roster).filter(r => r.status === 'confirmed').flatMap(r => r.shifts)
-        .filter(s => s.userId === userId && s.date >= from && s.date <= to).sort((a, b) => a.date.localeCompare(b.date))
-        .map(s => [U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' }), U.locName(s.location), `${w.shiftStart}–${w.shiftEnd} น.`]);
-      return { title, head: ['วันที่', 'สถานที่', 'เวลา'], rows };
+        .filter(s => s.userId === userId && s.date >= from && s.date <= to).sort((a, b) => a.date.localeCompare(b.date) || S.shiftOrder(a) - S.shiftOrder(b))
+        .map(s => [U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' }), U.locName(s.location), S.shiftLabel(s)]);
+      return { title, head: ['วันที่', 'สถานที่', 'กะ / เวลา'], rows };
     },
     _staffIds: () => S.apps().filter(a => a.status === 'passed').map(a => a.userId),
     _adminIds: () => ctx.db().users.filter(u => u.role === 'admin').map(u => u.id),
@@ -70,10 +69,11 @@ defineCoreModule(['readNotifications', 'runDailyReminders'], function (S, ctx, a
         const key = `${today}:${s.id}`;
         if (w.reminded[key]) return;
         w.reminded[key] = now;
-        const body = `วันนี้ (${U.thDate(today)}) คุณมีเวรปฏิบัติงานที่ ${U.locName(s.location)} เวลา ${w.settings.shiftStart}–${w.settings.shiftEnd} น.\nกรุณาลงเวลาเข้างานก่อน ${w.settings.lateAfter} น. ด้วยการสแกนใบหน้าในระบบ`;
-        S._notify(s.userId, { kind: 'shift', title: `วันนี้ทำงานที่ ${U.locShort(s.location)}`, body, link: '#/work' });
-        S._email(s.userId, `[ศูนย์กีฬาสิรินธร] แจ้งเวรวันนี้ — ${U.locName(s.location)}`, body, 'daily', {
-          card: { title: 'เวรวันนี้', rows: [['วันที่', U.thDate(today)], ['สถานที่', U.locName(s.location)], ['เวลา', `${w.settings.shiftStart}–${w.settings.shiftEnd} น.`], ['ลงเวลาเข้างานก่อน', `${w.settings.lateAfter} น.`]] },
+        const d = S.shiftDef(s);
+        const body = `วันนี้ (${U.thDate(today)}) คุณมีเวร${d.name}ที่ ${U.locName(s.location)} เวลา ${d.start}–${d.end} น.\nกรุณาลงเวลาเข้างานก่อน ${d.late} น. ด้วยการสแกนใบหน้าในระบบ`;
+        S._notify(s.userId, { kind: 'shift', title: `วันนี้${d.name} ${d.start} น. ที่ ${U.locShort(s.location)}`, body, link: '#/work' });
+        S._email(s.userId, `[ศูนย์กีฬาสิรินธร] แจ้งเวรวันนี้ — ${d.name} ${d.start} น. · ${U.locName(s.location)}`, body, 'daily', {
+          card: { title: 'เวรวันนี้', rows: [['วันที่', U.thDate(today)], ['สถานที่', U.locName(s.location)], ['กะ', d.name], ['เวลา', `${d.start}–${d.end} น.`], ['ลงเวลาเข้างานก่อน', `${d.late} น.`]] },
           table: S._shiftTable(s.userId, U.dateKey(now + 864e5), U.dateKey(now + 7 * 864e5), 'เวรของคุณใน 7 วันข้างหน้า'),
           link: '#/work', button: 'เปิดหน้าลงเวลา (สแกนหน้า)' });
         n++;

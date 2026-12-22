@@ -137,9 +137,9 @@
     else actions = `<a class="btn btn-ghost btn-sm" href="#/login"><span class="btn-text">เข้าสู่ระบบ</span><span class="sr-only">เข้าสู่ระบบ</span>${icon('user')}</a><a class="btn btn-sm" href="#/register">สมัครเลย</a>`;
     actions += `<button class="btn btn-ghost btn-sm btn-icon menu-btn" id="menuBtn" aria-label="เมนู">${icon('menu')}</button>`;
     $('#navActions').innerHTML = actions;
-    EXT.bindChrome.forEach(f => f());
     $('#menuBtn').onclick = () => $('#navLinks').classList.toggle('open');
     renderBottomNav(u, path, links, rooms);
+    EXT.bindChrome.forEach(f => f());
   }
 
   /* แถบนำทางด้านล่างบนมือถือ — เมนูหลักตามบทบาท + "เมนู" เปิดรายการทั้งหมด */
@@ -151,10 +151,10 @@
     const starts = (p) => (h) => h.startsWith(p);
     let items, more;
     if (u && u.role === 'admin') {
-      items = [tab('#/admin', 'ภาพรวม', 'chart', 0), tab('#/admin/applicants', 'ผู้สมัคร', 'users', 0, starts('#/admin/applicants')), tab('#/admin/roster', 'ตารางเวร', 'calendar', 0, starts('#/admin/roster')), tab('#/chat', 'แชท', 'chat', chatN, starts('#/chat'))];
+      items = [tab('#/admin', 'ภาพรวม', 'chart', 0), tab('#/admin/applicants', 'ผู้สมัคร', 'users', 0, starts('#/admin/applicants')), tab('#/admin/roster', 'ตารางเวร', 'calendar', 0, starts('#/admin/roster')), tab('#/admin/incidents', 'รายงานเหตุ', 'alert', Store.openIncidents ? Store.openIncidents() : 0, starts('#/admin/incidents')), tab('#/chat', 'แชท', 'chat', chatN, starts('#/chat'))];
       more = [['#/admin/jobs', 'งานเพิ่มเติม', 'megaphone'], ['#/admin/attendance', 'ลงเวลาทำงาน', 'clock'], ['#/admin/certificates', 'สิ้นสุดการทำงาน / ใบประกาศ', 'award'], ['#/admin/outbox', 'อีเมลแจ้งเตือน', 'send'], ['#/admin/news', 'ประกาศ / ผล', 'megaphone'], ['#/admin/officers', 'เจ้าหน้าที่', 'shield'], ['#/admin/worksettings', 'ตั้งค่างาน', 'settings'], ['#/admin/settings', 'ตั้งค่ารับสมัคร', 'settings'], ['#/notifications', 'การแจ้งเตือน', 'bell'], ['#/profile', 'โปรไฟล์ของฉัน', 'user'], ['#/admin/manual', 'คู่มือการใช้งาน', 'file']];
     } else if (u && Store.isStaff(u)) {
-      items = [tab('#/work', 'วันนี้', 'clock', 0), tab('#/work/roster', 'ตารางเวร', 'calendar', 0, starts('#/work/roster')), tab('#/work/jobs', 'งานเพิ่ม', 'megaphone', 0, starts('#/work/jobs')), tab('#/chat', 'แชท', 'chat', chatN, starts('#/chat'))];
+      items = [tab('#/work', 'วันนี้', 'clock', 0), tab('#/work/roster', 'ตารางเวร', 'calendar', 0, starts('#/work/roster')), tab('#/work/jobs', 'งานเพิ่ม', 'megaphone', 0, starts('#/work/jobs')), tab('#/work/incident', 'รายงานเหตุ', 'alert', 0, starts('#/work/incident')), tab('#/chat', 'แชท', 'chat', chatN, starts('#/chat'))];
       more = [['#/work/history', 'ประวัติลงเวลา', 'file'], ['#/work/notifications', 'การแจ้งเตือน', 'bell'], ['#/work/exit', 'แจ้งสิ้นสุดการทำงาน', 'logout'], ['#/portal', 'ใบสมัครของฉัน', 'user'], ['#/profile', 'โปรไฟล์ของฉัน', 'user'], ['#/manual', 'คู่มือการใช้งาน', 'file']];
     } else if (u) {
       items = [tab('#/', 'หน้าแรก', 'home', 0), tab('#/portal', 'ใบสมัคร', 'user', 0, starts('#/portal')), rooms.length ? tab('#/chat', 'แชท', 'chat', chatN, starts('#/chat')) : tab('#/results', 'ประกาศผล', 'award', 0), tab('#/notifications', 'แจ้งเตือน', 'bell', notiN)];
@@ -164,7 +164,7 @@
       more = [['#/login', 'เข้าสู่ระบบ', 'user']];
     }
     // ติดตั้งแอปบนมือถือ (ui/install.js) — แสดงเป็นรายการแรกในเมนู
-    if (window.AppInstall && AppInstall.show()) more = [['#/install', 'ติดตั้งแอปบนมือถือ', 'download']].concat(more);
+    if (window.AppInstall && AppInstall.show()) more = [['#/install', AppInstall.label, 'download']].concat(more);
     const pub = links.map(([h, t]) => [h, t, h === '#/' ? 'home' : h === '#/positions' ? 'users' : h === '#/rules' ? 'file' : 'award']).concat([['#/verify', 'ตรวจสอบใบประกาศ', 'shield']]);
     const nav = $('#bottomNav');
     nav.innerHTML = items.join('') + `<button type="button" id="moreBtn">${icon('menu')}<span>เมนู</span>${u && u.role === 'admin' && notiN ? `<i class="dot-count">${notiN}</i>` : ''}</button>`;
@@ -223,7 +223,7 @@
           <div class="hero-stats">
             <div><b data-count="${POSITIONS.length}">${POSITIONS.length}</b><span>ตำแหน่งที่เปิดรับ</span></div>
             <div><b data-count="3">3</b><span>อาคารให้บริการ</span></div>
-            <div><b>16.30 น.</b><span>เริ่มปฏิบัติงาน</span></div>
+            <div><b>2 กะ</b><span>เริ่ม 12.30 / 16.30 น.</span></div>
           </div>
         </div>
         <div class="hero-visual">
@@ -443,7 +443,7 @@
         </form>
         ${forAdmin ? `<div class="divider">เจ้าหน้าที่ใหม่?</div><a class="btn btn-ghost btn-block" href="#/officer-register">${icon('users')} ลงทะเบียนเจ้าหน้าที่ (@g.swu.ac.th)</a>`
                    : `<div class="divider">ยังไม่มีบัญชี?</div><a class="btn btn-ghost btn-block" href="#/register">ลงทะเบียนสมัครใหม่</a>`}
-        ${window.AppInstall && AppInstall.show() ? `<a class="btn btn-soft btn-block mt-2" href="#/install">${icon('download')} ติดตั้งแอปบนมือถือ</a>` : ''}
+        ${window.AppInstall && AppInstall.show() ? `<a class="btn btn-soft btn-block mt-2" href="#/install">${icon('download')} ${AppInstall.label}</a>` : ''}
         ${Store.mode === 'local' ? `<div class="demo-box mt-2"><b>บัญชีทดลอง (mock up)</b><br>
           ${forAdmin ? 'เจ้าหน้าที่: <code>admin@swu.ac.th</code> / <code>admin1234</code>'
                      : `ผู้สมัคร (รอแก้เอกสาร): <code>${esc(demoUser?.email || '')}</code><br>นิสิตช่วยงาน (ธุรการ): <code>${esc(Store.userOf(Store.staffOf('reception')[0] || {})?.email || '')}</code><br>รหัสผ่านทั้งสองบัญชี <code>demo1234</code>`}
@@ -843,12 +843,12 @@
     const u = Store.currentUser();
     if (!u || u.role !== 'admin') return viewLogin(true);
     const tabs = [['', 'ภาพรวม', 'chart'], ['applicants', 'ผู้สมัคร', 'users']]
-      .concat(EXT.adminTabs.filter(t => !t.hidden).map(t => [t.id, t.label, t.icon]))
+      .concat(EXT.adminTabs.filter(t => !t.hidden).map(t => [t.id, t.label, t.icon, t.badge ? t.badge() : 0]))
       .concat([['news', 'ประกาศ / ผล', 'megaphone'], ['settings', 'ตั้งค่า', 'settings']]);
     const unread = CHAT_ROOMS.reduce((s, r) => s + Store.unread(u, r.id), 0);
     app.innerHTML = `
     <div class="admin">
-      <aside class="admin-side"><nav>${tabs.map(([k, t, ic]) => `<a href="#/admin${k ? '/' + k : ''}" class="${(sub || '') === k ? 'active' : ''}">${icon(ic)}${t}</a>`).join('')}
+      <aside class="admin-side"><nav>${tabs.map(([k, t, ic, n]) => `<a href="#/admin${k ? '/' + k : ''}" class="${(sub || '') === k ? 'active' : ''}">${icon(ic)}${t}${n ? `<span class="dot-count static" style="margin-left:auto">${n}</span>` : ''}</a>`).join('')}
         <a href="#/chat">${icon('chat')}ห้องแชท${unread ? `<span class="dot-count static" style="margin-left:auto">${unread}</span>` : ''}</a></nav></aside>
       <div class="admin-main" id="adminMain"></div>
     </div>`;

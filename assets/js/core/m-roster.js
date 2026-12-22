@@ -1,22 +1,26 @@
 /* CORE: ตั้งค่างาน + ตารางเวร
    จัดเวรอัตโนมัติ: เลือกคนที่มีเวรน้อยสุดก่อน (เฉลี่ยเท่ากัน ±1) แล้วจับคู่คนกับจุดด้วยต้นทุนต่ำสุด
    ต้นทุน = อยู่จุดเดิมกับเวรก่อน (หนักมาก) + เคยอยู่จุดนี้บ่อย → ธุรการวนสถานที่ไม่ซ้ำและกระจายเท่ากัน */
-defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
+defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
   const U = CoreUtil, need = U.need;
   const W = () => ctx.db().work;
   const needAdmin = () => need(ctx.user()?.role === 'admin', 'เฉพาะเจ้าหน้าที่เท่านั้น');
 
   const WORK_DEFAULTS = {
     workDays: [1, 2, 3, 4, 5],                 // 0 = อาทิตย์ ... 6 = เสาร์
-    shiftStart: '16:30', shiftEnd: '20:30',
-    lateAfter: '16:30',
+    /* กะทำงาน — เวรในตารางระบุกะด้วย s.shift (เวรเก่าที่ไม่มีค่า = กะบ่าย) · late = นับว่ามาสายหลังเวลานี้ */
+    shifts: [
+      { id: 'morning', name: 'กะเช้า', start: '12:30', end: '20:30', late: '12:30' },
+      { id: 'afternoon', name: 'กะบ่าย', start: '16:30', end: '20:30', late: '16:30' }
+    ],
     reminderTime: '07:00',
-    staffing: {                                // จำนวนคนต่อจุดต่อวัน
+    staffing: {                                // จำนวนคนต่อจุดต่อวัน (กะบ่าย)
       reception: { badminton: 1, fitness: 1, tennis: 1, aquatic: 1 },   // ธุรการ 4 คน
       trainer: { fitness: 3 },                                          // ผู้ฝึกสอน 3 คน
       firstaid: { fitness: 1, aquatic: 1 },                             // ปฐมพยาบาล 2 คน
       lifeguard: { aquatic: 3 }                                         // ชีวภัยทางน้ำ 3 คน
     },
+    staffingMorning: {},                       // จำนวนคนต่อจุดต่อวัน (กะเช้า) — ตั้งที่ปุ่ม "ตั้งจำนวนคน"
     geo: { lat: 14.1062, lng: 100.9907, radius: 500 },   // ⚠ พิกัดตัวอย่าง ตั้งค่าจริงในหน้า "ตั้งค่างาน"
     allowOutside: false,
     faceThreshold: 0.5,
@@ -38,14 +42,56 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
       const d = ctx.db();
       d.work ||= {};
       const w = d.work;
-      w.settings = Object.assign({}, WORK_DEFAULTS, w.settings);
+      const old = w.settings || {};
+      const st = w.settings = Object.assign({}, WORK_DEFAULTS, old);
+      // รุ่นเดิมมีกะเดียว (shiftStart/shiftEnd/lateAfter) → ย้ายเป็นค่าของกะบ่าย
+      if (old.shiftStart && !old.shifts) st.shifts = WORK_DEFAULTS.shifts.map(x => x.id === 'afternoon' ? Object.assign({}, x, { start: old.shiftStart, end: old.shiftEnd || x.end, late: old.lateAfter || x.late }) : x);
+      delete st.shiftStart; delete st.shiftEnd; delete st.lateAfter;
+      st.shifts = WORK_DEFAULTS.shifts.map(x => Object.assign({}, x, (st.shifts || []).find(y => y && y.id === x.id)));
+      st.staffingMorning ||= {};
       w.roster ||= {}; w.jobs ||= []; w.attendance ||= []; w.notifications ||= []; w.outbox ||= [];
-      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= [];
+      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= []; w.holidays ||= {}; w.incidents ||= [];
       w.cert = Object.assign({ directorName: '', directorTitle: 'ผู้อำนวยการศูนย์กีฬาสิรินธร', signature: null, autoIssue: false }, w.cert);
     },
     get work() { return W().settings; },
     saveWorkSettings(p) { needAdmin(); Object.assign(W().settings, p); },
     util: U,
+
+    /* ---------- กะทำงาน ---------- */
+    shiftDefs: () => W().settings.shifts,
+    shiftDef(x) { const id = (x && typeof x === 'object' ? x.shift : x) || 'afternoon', d = W().settings.shifts; return d.find(s => s.id === id) || d[d.length - 1]; },
+    shiftTime(x) { const d = S.shiftDef(x); return `${d.start}–${d.end} น.`; },
+    shiftLabel(x) { const d = S.shiftDef(x); return `${d.name} ${d.start}–${d.end} น.`; },
+    shiftsText: () => W().settings.shifts.map(d => `${d.name} ${d.start}–${d.end}`).join(' · ') + ' น.',
+    staffingFor: (shiftId) => (shiftId === 'morning' ? W().settings.staffingMorning : W().settings.staffing) || {},
+    /* จุดปฏิบัติงานของฝ่าย (รวมทุกกะ) */
+    posLocs: (pos) => [...new Set(W().settings.shifts.flatMap(d => Object.keys(S.staffingFor(d.id)[pos] || {})))],
+    perDay: (pos, shiftId) => (shiftId ? [shiftId] : W().settings.shifts.map(d => d.id)).reduce((n, id) => n + Object.values(S.staffingFor(id)[pos] || {}).reduce((a, b) => a + b, 0), 0),
+    /* เวลาเลิกงานช้าสุดของวัน (ใช้ตัดสินว่าวันนั้นจบแล้ว) */
+    dayEnd: () => W().settings.shifts.reduce((m, d) => d.end > m ? d.end : m, '00:00'),
+    /* ---------- วันหยุด (แอดมินเพิ่ม/แก้ไขได้) — { 'YYYY-MM-DD': { name } } ---------- */
+    holidays: () => Object.entries(W().holidays).map(([date, h]) => Object.assign({ date }, h)).sort((a, b) => a.date.localeCompare(b.date)),
+    holiday: (date) => W().holidays[date] || null,
+    /* วันทำงานจริง = ตรงกับวันทำงานประจำสัปดาห์ และไม่ใช่วันหยุด */
+    isWorkDay: (date) => W().settings.workDays.includes(U.weekday(date)) && !W().holidays[date],
+    /* เพิ่ม/แก้ไขวันหยุด (oldDate = วันที่เดิมเมื่อแก้ไขวันที่)
+       ตารางฉบับร่างของเดือนนั้น: ลบเวรวันนั้นออกให้อัตโนมัติ · ตารางที่ยืนยันแล้ว: ไม่แตะ แจ้งจำนวนเวรที่ยังค้างให้แอดมินตัดสินใจ */
+    setHoliday(date, name, oldDate) {
+      needAdmin();
+      need(/^\d{4}-\d{2}-\d{2}$/.test(date || '') && !isNaN(Date.parse(date + 'T12:00:00Z')), 'วันที่ไม่ถูกต้อง');
+      name = String(name || '').trim().slice(0, 80);
+      need(name, 'กรุณาระบุชื่อวันหยุด');
+      const H = W().holidays;
+      if (oldDate && oldDate !== date) { need(H[oldDate], 'ไม่พบวันหยุดเดิม'); need(!H[date], 'วันที่นี้เป็นวันหยุดอยู่แล้ว'); delete H[oldDate]; }
+      H[date] = { name, by: ctx.user().id, ts: ctx.now() };
+      const r = W().roster[date.slice(0, 7)];
+      let removed = 0, kept = 0;
+      if (r && r.status === 'draft') { const before = r.shifts.length; r.shifts = r.shifts.filter(s => s.date !== date); removed = before - r.shifts.length; if (removed) r.editedAt = ctx.now(); }
+      else if (r) kept = r.shifts.filter(s => s.date === date && s.userId).length;
+      return { date, name, removed, kept };
+    },
+    removeHoliday(date) { needAdmin(); need(W().holidays[date], 'ไม่พบวันหยุดนี้'); delete W().holidays[date]; },
+    shiftOrder: (s) => Math.max(0, W().settings.shifts.findIndex(d => d.id === (s.shift || 'afternoon'))),
 
     posOfUser(userId) { const a = S.appOfUser(userId); return a && a.status === 'passed' ? (a.resultPosition || a.profile.position1) : null; },
     isStaff: (u) => !!u && u.role !== 'admin' && !!S.posOfUser(u.id),
@@ -53,27 +99,35 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
 
     _generate(ym) {
       const s = W().settings;
-      const dates = U.monthDates(ym).filter(d => s.workDays.includes(U.weekday(d)));
+      const dates = U.monthDates(ym).filter(d => S.isWorkDay(d));
       const shifts = [];
       let seed = ym.split('-').reduce((a, b) => a * 31 + +b, 7);
       const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const mins = (d) => { const t = (x) => +x.slice(0, 2) * 60 + +x.slice(3, 5); return Math.max(0, t(d.end) - t(d.start)); };
       POSITIONS.forEach(p => {
-        const slots = Object.entries(s.staffing[p.id] || {}).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
-        const staff = S.staffOf(p.id).map(a => ({ id: a.userId, total: 0, per: {}, last: null, tie: rnd() }));
-        if (!slots.length || !staff.length) return;
+        const staff = S.staffOf(p.id).map(a => ({ id: a.userId, total: 0, mins: 0, per: {}, last: null, tie: rnd() }));
+        if (!staff.length) return;
         dates.forEach(date => {
-          const k = Math.min(slots.length, staff.length);
-          const chosen = staff.slice().sort((a, b) => a.total - b.total || a.tie - b.tie).slice(0, k);
-          const cost = (st, loc) => (st.last === loc ? 100 : 0) + (st.per[loc] || 0) * 3;
-          let best = null, bestCost = Infinity;
-          permute(slots.slice(0, k)).forEach(perm => {
-            const c = perm.reduce((sum, loc, i) => sum + cost(chosen[i], loc), 0);
-            if (c < bestCost) { bestCost = c; best = perm; }
-          });
-          best.forEach((loc, i) => {
-            const st = chosen[i];
-            st.total++; st.per[loc] = (st.per[loc] || 0) + 1; st.last = loc; st.tie = rnd();
-            shifts.push({ id: ctx.uid(), date, position: p.id, location: loc, userId: st.id });
+          const used = new Set();   // 1 คน ไม่เกิน 1 กะต่อวัน
+          s.shifts.forEach(def => {
+            const slots = Object.entries(S.staffingFor(def.id)[p.id] || {}).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
+            const free = staff.filter(st => !used.has(st.id));
+            const k = Math.min(slots.length, free.length);
+            if (!k) return;
+            // เฉลี่ยจำนวนเวรก่อน แล้วจึงเฉลี่ยชั่วโมง (กะเช้ายาวกว่า)
+            const chosen = free.sort((a, b) => a.total - b.total || a.mins - b.mins || a.tie - b.tie).slice(0, k);
+            const cost = (st, loc) => (st.last === loc ? 100 : 0) + (st.per[loc] || 0) * 3;
+            let best = null, bestCost = Infinity;
+            permute(slots.slice(0, k)).forEach(perm => {
+              const c = perm.reduce((sum, loc, i) => sum + cost(chosen[i], loc), 0);
+              if (c < bestCost) { bestCost = c; best = perm; }
+            });
+            best.forEach((loc, i) => {
+              const st = chosen[i];
+              used.add(st.id);
+              st.total++; st.mins += mins(def); st.per[loc] = (st.per[loc] || 0) + 1; st.last = loc; st.tie = rnd();
+              shifts.push({ id: ctx.uid(), date, shift: def.id, position: p.id, location: loc, userId: st.id });
+            });
           });
         });
       });
@@ -103,8 +157,8 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
       needAdmin();
       const r = W().roster[ym];
       need(r && r.status !== 'confirmed', 'ยืนยันเวรแล้ว แก้ไขไม่ได้');
-      need(/^\d{4}-\d{2}-\d{2}$/.test(shift.date) && POSITIONS.some(p => p.id === shift.position) && LOCATIONS.some(l => l.id === shift.location), 'ข้อมูลเวรไม่ถูกต้อง');
-      r.shifts.push({ id: ctx.uid(), date: shift.date, position: shift.position, location: shift.location, userId: String(shift.userId || '') });
+      need(/^\d{4}-\d{2}-\d{2}$/.test(shift.date) && W().settings.shifts.some(d => d.id === (shift.shift || 'afternoon')) && POSITIONS.some(p => p.id === shift.position) && LOCATIONS.some(l => l.id === shift.location), 'ข้อมูลเวรไม่ถูกต้อง');
+      r.shifts.push({ id: ctx.uid(), date: shift.date, shift: shift.shift || 'afternoon', position: shift.position, location: shift.location, userId: String(shift.userId || '') });
       r.editedAt = ctx.now();
     },
     /* ลบช่องเวร (เช่น วันนี้ไม่ต้องใช้คนที่จุดนี้) */
@@ -121,11 +175,11 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
       const out = [], byDayUser = {};
       r.shifts.filter(s => s.userId).forEach(s => {
         const k = s.date + s.userId;
-        if (byDayUser[k]) out.push({ type: 'double', shift: s, text: `${S.chatName(s.userId)} มีเวรซ้ำ 2 จุดในวันที่ ${+s.date.slice(8)}` });
+        if (byDayUser[k]) out.push({ type: 'double', shift: s, text: `${S.chatName(s.userId)} มีเวรซ้ำ 2 ช่องในวันที่ ${+s.date.slice(8)}` });
         byDayUser[k] = 1;
       });
       POSITIONS.forEach(p => {
-        const list = r.shifts.filter(s => s.position === p.id && s.userId).sort((a, b) => a.date.localeCompare(b.date));
+        const list = r.shifts.filter(s => s.position === p.id && s.userId).sort((a, b) => a.date.localeCompare(b.date) || S.shiftOrder(a) - S.shiftOrder(b));
         const last = {}, count = {};
         S.staffOf(p.id).forEach(a => count[a.userId] = 0);
         list.forEach(s => {
@@ -144,13 +198,13 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
       const r = W().roster[ym];
       need(r && r.status === 'draft', 'ไม่มีตารางฉบับร่าง');
       Object.assign(r, { status: 'confirmed', confirmedAt: ctx.now(), confirmedBy: ctx.user().id });
-      S._postCard('staff', { kind: 'roster', ref: ym, title: `ตารางเวรเดือน${U.thMonth(ym)} ยืนยันแล้ว`, text: `เวลา ${W().settings.shiftStart}–${W().settings.shiftEnd} น. · กดเพื่อดูวันและสถานที่ทำงานของคุณ` });
+      S._postCard('staff', { kind: 'roster', ref: ym, title: `ตารางเวรเดือน${U.thMonth(ym)} ยืนยันแล้ว`, text: `${S.shiftsText()} · กดเพื่อดูวัน กะ และสถานที่ทำงานของคุณ` });
       const byUser = {};
       r.shifts.forEach(s => (byUser[s.userId] ||= []).push(s));
       const w = W().settings;
       S._staffIds().forEach(id => {
-        const mine = (byUser[id] || []).sort((a, b) => a.date.localeCompare(b.date));
-        const lines = mine.map(s => `- ${U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}  ${U.locName(s.location)}`).join('\n');
+        const mine = (byUser[id] || []).sort((a, b) => a.date.localeCompare(b.date) || S.shiftOrder(a) - S.shiftOrder(b));
+        const lines = mine.map(s => `- ${U.thDate(s.date, { weekday: 'short', day: 'numeric', month: 'short' })}  ${S.shiftDef(s).name} · ${U.locName(s.location)}`).join('\n');
         S._notify(id, { kind: 'roster', title: `ตารางเวรเดือน${U.thMonth(ym)} ยืนยันแล้ว`, body: `คุณมีเวร ${mine.length} วัน เข้าไปดูรายละเอียดได้ที่ "งานของฉัน"`, link: '#/work/roster' });
         S._email(id, `[ศูนย์กีฬาสิรินธร] ตารางเวรเดือน${U.thMonth(ym)}`, mine.length ? `ตารางเวรเดือน${U.thMonth(ym)} ยืนยันแล้ว คุณมีเวร ${mine.length} วัน (รายละเอียดด้านล่าง)` : `ตารางเวรเดือน${U.thMonth(ym)} ยืนยันแล้ว เดือนนี้คุณไม่มีเวร`, 'roster', {
           table: S._shiftTable(id, ym + '-01', ym + '-31', `ตารางเวรของคุณ เดือน${U.thMonth(ym)}`), link: '#/work/roster/' + ym, button: 'ดูตารางเวรในระบบ' });
@@ -158,6 +212,6 @@ defineCoreModule(['saveWorkSettings', 'generateRoster', 'updateShift', 'addShift
     },
     unlockRoster(ym) { needAdmin(); const r = W().roster[ym]; need(r, 'ไม่พบตาราง'); r.status = 'draft'; r.unlockedAt = ctx.now(); },
     myShifts: (userId, ym) => Object.entries(W().roster).filter(([k, r]) => r.status === 'confirmed' && (!ym || k === ym))
-      .flatMap(([, r]) => r.shifts.filter(s => s.userId === userId)).sort((a, b) => a.date.localeCompare(b.date))
+      .flatMap(([, r]) => r.shifts.filter(s => s.userId === userId)).sort((a, b) => a.date.localeCompare(b.date) || S.shiftOrder(a) - S.shiftOrder(b))
   });
 });

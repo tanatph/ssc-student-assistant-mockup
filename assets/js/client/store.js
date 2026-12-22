@@ -42,11 +42,14 @@
     login: (email, password) => backend.login(email, password, S).then(() => ctx.user()),
     registerOfficer: (data) => backend.registerOfficer(data, S),
     register: (data) => backend.register(data, S).then(() => ctx.user()),
-    logout: () => backend.logout(),
+    logout: (x) => backend.logout(x),
+    rpc: (action, args) => backend.rpc ? backend.rpc(action, args) : Promise.reject(new Error('ใช้ได้เฉพาะระบบจริง')),
     changePassword: (oldPw, newPw) => backend.changePassword(oldPw, newPw),
     reset: () => backend.reset(),
     fileUrl: (ref) => backend.fileUrl(ref),
     pollFast: (on) => backend.pollFast(on),
+    flush: () => backend.flush ? backend.flush() : Promise.resolve(),
+    busy: () => backend.busy ? backend.busy() : 0,
     /* มีข้อมูลใหม่จาก server / แท็บอื่น */
     onRemote: (f) => remote.push(f),
     /* server ปฏิเสธคำสั่ง */

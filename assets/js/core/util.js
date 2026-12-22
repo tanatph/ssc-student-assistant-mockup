@@ -77,7 +77,7 @@ var CoreSync = (function () {
     announcements: { get: d => d.announcements || [], arr: d => (d.announcements ||= []) },
     messages: { get: d => [].concat.apply([], Object.keys(d.chats || {}).map(r => d.chats[r].messages || [])), arr: (d, rec) => ((d.chats[rec.room] ||= { pinned: null, locked: false, messages: [] }).messages ||= []) },
     jobs: work('jobs'), attendance: work('attendance'), notifications: work('notifications'), outbox: work('outbox'),
-    exits: work('exits'), swaps: work('swaps'), certs: work('certs')
+    exits: work('exits'), swaps: work('swaps'), certs: work('certs'), incidents: work('incidents')
   };
   /* ค่าแบบ key–value: อ่านจาก/เขียนลงข้อมูลตาม key */
   const WORK_KEYS = ['settings', 'cert', 'reminded', 'attSummary'];

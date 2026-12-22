@@ -41,9 +41,9 @@
     const ym = st.ym, today = T.dateKey(), r = S.roster(ym);
     const sched = r && r.status === 'confirmed' ? r.shifts.filter(x => x.userId) : [];
     // นับเฉพาะวันที่เลิกงานไปแล้ว (วันนี้นับหลังเวลาเลิกงาน) ไม่ให้วันนี้ขึ้นเป็น 0 คน
-    const done = (d) => d < today || (d === today && T.timeOf(Date.now()) >= S.work.shiftEnd);
+    const done = (d) => d < today || (d === today && T.timeOf(Date.now()) >= S.dayEnd());
     const past = sched.filter(x => done(x.date));
-    const wdays = T.monthDates(ym).filter(d => done(d) && S.work.workDays.includes(T.weekday(d)));
+    const wdays = T.monthDates(ym).filter(d => done(d) && S.isWorkDay(d));
     const att = S.attendance().filter(x => x.date.startsWith(ym) && x.kind === 'shift');
     const mins = (x) => x.out ? (x.out.ts - x.in.ts) / 6e4 : 0;
     const jobs = S.jobs().filter(j => j.date.startsWith(ym));

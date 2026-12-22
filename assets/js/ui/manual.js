@@ -3,6 +3,28 @@
 (function () {
   const U = window.UI;
   const IMG = 'assets/manual/';
+  /* บน Apps Script ไม่มีไฟล์รูป → ขอทีละภาพจาก server เมื่อเลื่อนถึง (ไฟล์ gas/manual/*.html สร้างโดย build-gas) */
+  const onGas = !!(window.google && google.script && google.script.run);
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+  const shotSrc = (name) => onGas ? `src="${BLANK}" data-shot="${name}"` : `src="${IMG}${name}.jpg" loading="lazy"`;
+  const shots = new Map(), jobs = [];
+  let running = 0;
+  function nextShot() {   // โหลดพร้อมกันไม่เกิน 3 ภาพ
+    while (running < 3 && jobs.length) {
+      const im = jobs.shift(), name = im.dataset.shot;
+      if (!im.isConnected) continue;
+      running++;
+      if (!shots.has(name)) shots.set(name, new Promise((res, rej) => google.script.run.withSuccessHandler(res).withFailureHandler(rej).manualImage(name)));
+      shots.get(name).then(b => { if (!b) throw new Error('no image'); im.src = 'data:image/jpeg;base64,' + b; })
+        .catch(() => { shots.delete(name); im.closest('figure').classList.add('noimg'); })
+        .then(() => { running--; nextShot(); });
+    }
+  }
+  function loadShots(target) {
+    if (!onGas) return;
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); jobs.push(e.target); nextShot(); } }), { rootMargin: '400px' });
+    U.$$('[data-shot]', target).forEach(im => io.observe(im));
+  }
   const mk = (html) => html.replace(/\{(\d+)\}/g, '<span class="mk">$1</span>');
   const videos = () => (typeof MANUAL_VIDEOS !== 'undefined' ? MANUAL_VIDEOS : {});
 
@@ -46,7 +68,7 @@
             ${videoBlock(p.id, p.title)}
             <div class="m-steps">${p.steps.map((s, j) => `
               <article class="m-step ${s.shot && s.shot.size === 'd' ? 'wide' : ''}">
-                <figure><img src="${IMG}${s.img}.jpg" alt="${U.esc(s.title)}" loading="lazy" onerror="this.closest('figure').classList.add('noimg')"><figcaption>ภาพหน้าจอ — กดเพื่อขยาย</figcaption></figure>
+                <figure><img ${shotSrc(s.img)} alt="${U.esc(s.title)}" onerror="this.closest('figure').classList.add('noimg')"><figcaption>ภาพหน้าจอ — กดเพื่อขยาย</figcaption></figure>
                 <div><div class="t"><span class="n">${j + 1}</span><h3>${s.title}</h3></div>
                   <p>${mk(s.html)}</p>
                   ${s.note ? `<div class="m-note ${s.note[0]}">${mk(s.note[1])}</div>` : ''}</div>
@@ -59,6 +81,7 @@
         </div>
         <div class="m-lb" id="mLb" hidden><img alt=""></div>
       </div>`;
+    loadShots(target);
     const lb = U.$('#mLb', target);
     target.querySelector('.manual').addEventListener('click', (e) => {
       const im = e.target.closest('.m-step img');
