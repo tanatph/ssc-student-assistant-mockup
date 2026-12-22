@@ -438,7 +438,7 @@
         <p class="muted small">${forAdmin ? 'สำหรับเจ้าหน้าที่ศูนย์กีฬาสิรินธรเพื่อจัดการข้อมูลผู้สมัคร' : 'เข้าสู่ระบบเพื่อกรอกใบสมัคร อัปโหลดเอกสาร และติดตามสถานะ'}</p>
         <form id="loginForm" novalidate>
           <div class="field"><label for="email">อีเมล${forAdmin ? '' : ' หรือ รหัสนิสิต'}</label><input class="input" id="email" name="email" autocomplete="username" required></div>
-          <div class="field"><label for="password">รหัสผ่าน</label><input class="input" id="password" name="password" type="password" autocomplete="current-password" required></div>
+          <div class="field"><div class="pr-label"><label for="password">รหัสผ่าน</label><a href="#/forgot" id="forgotLink">ลืมรหัสผ่าน?</a></div><input class="input" id="password" name="password" type="password" autocomplete="current-password" required></div>
           <button class="btn btn-block">เข้าสู่ระบบ</button>
         </form>
         ${forAdmin ? `<div class="divider">เจ้าหน้าที่ใหม่?</div><a class="btn btn-ghost btn-block" href="#/officer-register">${icon('users')} ลงทะเบียนเจ้าหน้าที่ (@g.swu.ac.th)</a>`
@@ -450,6 +450,8 @@
         </div>` : ''}
       </div>
     </div>`;
+    // ลืมรหัสผ่าน: ใช้อีเมลที่กรอกไว้ในช่องด้านบน (ui/password-reset.js)
+    $('#forgotLink').onclick = (e) => { e.preventDefault(); const v = $('#email').value.trim(); window.PasswordReset && PasswordReset.open(v.includes('@') ? v : ''); };
     $('#loginForm').onsubmit = async (e) => {
       e.preventDefault();
       const btn = $('button', e.target); btn.disabled = true;

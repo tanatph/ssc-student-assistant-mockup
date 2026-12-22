@@ -13,6 +13,7 @@ var LocalBackend = (function () {
     catch (e) { throw new Error('พื้นที่จัดเก็บของเบราว์เซอร์เต็ม — ลองลดขนาดไฟล์แล้วอัปโหลดใหม่'); }
   };
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } };
+  const resets = (v) => { try { if (v) localStorage.setItem('ssc-demo-reset', JSON.stringify(v)); else return JSON.parse(localStorage.getItem('ssc-demo-reset') || '{}'); } catch (e) { return {}; } };
   return {
     name: 'local',
     async init(hooks) {
@@ -56,6 +57,34 @@ var LocalBackend = (function () {
       if (newPw === oldPw) throw new Error('กรุณาตั้งรหัสผ่านใหม่ที่ไม่ซ้ำกับรหัสผ่านเดิม');
       u.password = hash(newPw); delete u.mustChangePassword; u.passwordChangedAt = Date.now();
       persist();
+    },
+    /* ลืมรหัสผ่าน (โหมดสาธิต): ไม่ส่งอีเมลจริง — คืนลิงก์ให้หน้าเว็บแสดงแทน */
+    async requestReset(email) {
+      email = String(email || '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('กรุณากรอกอีเมลให้ถูกต้อง');
+      const u = store.getDb().users.find(x => x.email === email && x.role !== 'officer_disabled');
+      if (!u) return { ok: true };
+      const t = Array.from({ length: 4 }, () => Math.random().toString(16).slice(2, 18).padEnd(16, '0')).join('');
+      const all = resets(); Object.keys(all).forEach(k => { if (all[k].u === u.id) delete all[k]; });
+      all[t] = { u: u.id, e: email, exp: Date.now() + 36e5 }; resets(all);
+      return { ok: true, demoLink: '#/reset/' + t };
+    },
+    async checkReset(t) {
+      const x = resets()[t];
+      if (!x || x.exp < Date.now()) throw new Error('ลิงก์หมดอายุหรือถูกใช้ไปแล้ว — ขอลิงก์ใหม่ได้ที่ "ลืมรหัสผ่าน"');
+      const p = x.e.split('@'); return { email: p[0].slice(0, 2) + '•••@' + p[1] };
+    },
+    async resetPassword(t, newPw, core) {
+      const all = resets(), x = all[t];
+      if (!x || x.exp < Date.now()) throw new Error('ลิงก์หมดอายุหรือถูกใช้ไปแล้ว — ขอลิงก์ใหม่ได้ที่ "ลืมรหัสผ่าน"');
+      if (String(newPw || '').length < 8) throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 8 ตัวอักษร');
+      const u = store.getDb().users.find(y => y.id === x.u);
+      if (!u) throw new Error('ไม่พบบัญชีนี้แล้ว กรุณาติดต่อเจ้าหน้าที่');
+      u.password = hash(newPw); delete u.mustChangePassword; u.passwordChangedAt = Date.now();
+      delete all[t]; resets(all); persist();
+      const block = core.loginBlock(u);
+      if (block) { ss.set(null); store.setUser(null); return { block }; }
+      ss.set(u.id); store.setUser(u.id); return {};
     },
     logout() { ss.set(null); store.setUser(null); },
     reset() { localStorage.removeItem(KEY); ss.set(null); store.setDb(buildDemoDb(hash)); store.setUser(null); persist(); },
@@ -136,6 +165,16 @@ var GasBackend = (function () {
     async login(email, password) { const e = ++epoch; rev = 0; const r = await call({ action: 'login', args: [email, password] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
     async registerOfficer(data) { return call({ action: 'registerOfficer', args: [data] }); },
     async changePassword(oldPw, newPw) { const e = epoch; apply(await call({ action: 'changePassword', args: [oldPw, newPw] }), true, e); },
+    /* ลืมรหัสผ่าน: server ส่งลิงก์ทางอีเมล · ตั้งรหัสใหม่สำเร็จ → เข้าสู่ระบบให้ทันที */
+    requestReset(email) { return call({ action: 'requestReset', args: [email] }); },
+    checkReset(t) { return call({ action: 'checkReset', args: [t] }); },
+    async resetPassword(t, newPw) {
+      const e = ++epoch; rev = 0;
+      const r = await call({ action: 'resetPassword', args: [t, newPw] });
+      if (e !== epoch) return {};
+      if (r.block) { token.set(null); snap.clear(); store.setUser(null); return { block: r.block }; }
+      token.set(r.token); apply(r, true); return {};
+    },
     async register(data) { const e = ++epoch; rev = 0; const r = await call({ action: 'register', args: [data] }); if (e !== epoch) return; token.set(r.token); apply(r, true); },
     /* คำสั่งพิเศษที่ไม่เปลี่ยนข้อมูลในระบบ (เช่น แจ้งเตือน push) */
     rpc(action, args) { return call({ action, args: args || [] }); },
