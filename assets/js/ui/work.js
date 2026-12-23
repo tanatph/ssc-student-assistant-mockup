@@ -26,6 +26,7 @@
   /* =========================================================
      สแกนใบหน้า + GPS — ขอสิทธิ์กล้อง/ตำแหน่งเฉพาะตอนกดลงเวลา และปิดทันทีหลังเสร็จ
      ========================================================= */
+  // ⚠ เปลี่ยนเวอร์ชันต้องแก้ชื่อแคช ssc-face-… ใน scripts/build-app.mjs (service worker) ให้ตรงกัน
   const FACE_LIB = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js';
   const FACE_MODEL = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model';
   let faceReady = null;
@@ -37,13 +38,14 @@
     faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODEL)
   ])).catch(e => { faceReady = null; throw e; });
 
-  function getPosition() {
+  /* maxAge: ยอมใช้ตำแหน่งที่เครื่องเพิ่งหาได้ไม่เกินกี่มิลลิวินาที (ตอนสแกนใช้ 30 วินาที → ไม่ต้องรอหาใหม่ทุกครั้ง) */
+  function getPosition(maxAge = 0) {
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('อุปกรณ์นี้ไม่รองรับ GPS'));
       navigator.geolocation.getCurrentPosition(
         p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
         e => reject(new Error(e.code === 1 ? 'ไม่ได้รับอนุญาตให้เข้าถึงตำแหน่ง — เปิดสิทธิ์ Location ให้เว็บไซต์นี้แล้วลองใหม่' : 'หาตำแหน่งไม่สำเร็จ ลองออกไปที่โล่งแล้วลองใหม่')),
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: maxAge });
     });
   }
 
@@ -91,26 +93,30 @@
     U.$('#startScan', modalEl).onclick = async () => {
       U.$('#scanActions', modalEl).innerHTML = '';
       if (!window.isSecureContext) { info(`${U.icon('alert')}<span>กล้องและ GPS ใช้ได้เฉพาะเว็บที่เปิดผ่าน <b>https://</b> หรือ <b>localhost</b> เท่านั้น</span>`, 'warn'); return; }
+      /* ขอกล้องและ GPS พร้อมกันทันทีที่กด (ทั้งสองอย่างเปิดเฉพาะหลังกดปุ่มนี้)
+         เดิมรอ GPS เสร็จก่อนแล้วค่อยขอกล้อง → ในแอปที่ติดตั้งบนมือถือ ป๊อปอัพกล้องขึ้นช้าหลายวินาที */
+      const vid = U.$('#vid', modalEl);
+      const live = liveCamera();
+      loadFace().catch(() => {});
+      const camP = live ? navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+        .then(s => { if (closed) { s.getTracks().forEach(t => t.stop()); return null; } stream = s; vid.srcObject = s; vid.play().catch(() => {}); U.$('#cam', modalEl).classList.add('on'); camMsg('กำลังตรวจตำแหน่ง…'); return s; })
+        .catch(() => 'denied') : null;
       // 1) GPS
       step('stGps', 'cur'); info(`${U.icon('globe')}<span>กำลังหาตำแหน่ง…</span>`);
       let gps;
-      try { gps = await getPosition(); } catch (e) { step('stGps', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); return; }
-      if (closed) return;
+      try { gps = await getPosition(30000); } catch (e) { await camP; stop(); step('stGps', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); return; }
+      if (closed) { await camP; return stop(); }
       const dist = S.distanceM(gps.lat, gps.lng, w.geo.lat, w.geo.lng);
       const inside = dist <= w.geo.radius;
-      if (!inside && !w.allowOutside) { step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาได้</span>`, 'warn'); retryBtn(); return; }
+      if (!inside && !w.allowOutside) { await camP; stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาได้</span>`, 'warn'); retryBtn(); return; }
       step('stGps', inside ? 'on' : 'warn');
       // 2) กล้อง + ใบหน้า
-      const vid = U.$('#vid', modalEl);
       step('stFace', 'cur');
-      info(`${U.icon('user')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม. — จะบันทึกพร้อมหมายเหตุ`} · เปิดกล้อง…</span>`, inside ? 'good' : 'warn');
-      if (!liveCamera()) return selfie();
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
-      } catch (e) { step('stFace', 'bad'); info(`${U.icon('alert')}<span>เปิดกล้องไม่ได้ — อนุญาตการใช้กล้องให้เว็บไซต์นี้แล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
+      info(`${U.icon('user')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม. — จะบันทึกพร้อมหมายเหตุ`}${stream ? '' : ' · เปิดกล้อง…'}</span>`, inside ? 'good' : 'warn');
+      if (!live) return selfie();
+      const got = await camP;
       if (closed) return stop();
-      vid.srcObject = stream; await vid.play().catch(() => {});
-      U.$('#cam', modalEl).classList.add('on');
+      if (got === 'denied' || !stream) { step('stFace', 'bad'); info(`${U.icon('alert')}<span>เปิดกล้องไม่ได้ — อนุญาตการใช้กล้องให้เว็บไซต์นี้แล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
       camMsg('กำลังโหลดระบบจดจำใบหน้า…');
       let faceOk = true;
       try { await loadFace(); } catch (e) { faceOk = false; }
@@ -294,6 +300,10 @@
         </div>
       </div>`;
     U.$$('[data-scan]', body).forEach(b => b.onclick = () => scanFlow(tasks[+b.dataset.scan], b.dataset.mode, () => { if (location.hash.startsWith('#/work')) viewWork(['']); }));
+    // วันนี้มีเวรที่ต้องสแกน → โหลดระบบจดจำใบหน้าไว้ก่อนตอนเครื่องว่าง (แค่ดาวน์โหลดไฟล์ ไม่เปิดกล้อง/GPS)
+    if (U.$('[data-scan]', body) && !faceReady && !(navigator.connection && navigator.connection.saveData)) {
+      (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => loadFace().catch(() => {}), { timeout: 4000 });
+    }
   }
 
   function calendar(ym, cell, clickable) {
