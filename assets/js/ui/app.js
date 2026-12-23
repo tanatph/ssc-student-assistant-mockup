@@ -210,6 +210,8 @@
     const s = Store.settings;
     const news = Store.announcements().slice(0, 3);
     app.innerHTML = `
+    ${window.HomeFeatures ? HomeFeatures.html() : ''}
+
     <section class="hero">
       <div class="container hero-grid">
         <div>
@@ -233,8 +235,6 @@
         </div>
       </div>
     </section>
-
-    ${window.HomeFeatures ? HomeFeatures.html() : ''}
 
     <section class="section" id="positions">
       <div class="container">
