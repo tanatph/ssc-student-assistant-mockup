@@ -1294,13 +1294,7 @@
         </div>
         <div class="card span-6">
           <h3>พื้นที่ลงเวลา (GPS)</h3>
-          <div class="form-grid">
-            <div class="field"><label for="g1">ละติจูด</label><input class="input" id="g1" name="lat" inputmode="decimal" value="${w.geo.lat}"></div>
-            <div class="field"><label for="g2">ลองจิจูด</label><input class="input" id="g2" name="lng" inputmode="decimal" value="${w.geo.lng}"></div>
-            <div class="field"><label for="g3">รัศมี (เมตร)</label><input class="input" type="number" id="g3" name="radius" min="50" max="5000" value="${w.geo.radius}"></div>
-          </div>
-          <button type="button" class="btn btn-ghost btn-sm mb-2" id="hereBtn">${U.icon('globe')} ใช้ตำแหน่งปัจจุบันของฉัน (กดขณะอยู่ที่ศูนย์กีฬา)</button>
-          <p class="small muted">พิกัดเริ่มต้นเป็นค่าตัวอย่าง — โปรดตั้งพิกัดจริงของศูนย์กีฬาสิรินธรก่อนใช้งาน</p>
+          ${window.GeoPick.html(w)}
           <div class="checks mb-2" style="grid-template-columns:1fr"><label><input type="checkbox" name="allowOutside" ${w.allowOutside ? 'checked' : ''}> อนุญาตลงเวลานอกพื้นที่ (บันทึกว่า “นอกพื้นที่”) — ปิดเมื่อใช้งานจริง</label></div>
           <h3>การยืนยันใบหน้า</h3>
           <div class="field"><label for="ft">ความเข้มงวด (ค่าความต่างสูงสุด)</label><input class="input" type="number" step="0.05" min="0.3" max="0.7" id="ft" name="faceThreshold" value="${w.faceThreshold}"><span class="hint">น้อย = เข้มงวด (แนะนำ 0.45–0.55)</span></div>
@@ -1313,10 +1307,7 @@
         <div class="table-wrap" style="border:0"><table class="table compact"><thead><tr><th>นิสิต</th><th>ฝ่าย</th><th>สถานะ</th><th></th></tr></thead>
         <tbody>${staff.map(a => { const f = S.faceRef(a.userId); return `<tr><td>${U.esc(a.profile.fullName)}</td><td>${posTh(a.resultPosition || a.profile.position1)}</td><td>${f ? `<span class="scan-cell"><img ${U.fsrc(f.photo)} alt="">ลงทะเบียน ${U.fmtDateTime(f.ts)}</span>` : '<span class="muted">ยังไม่ลงทะเบียน (ลงอัตโนมัติตอนสแกนครั้งแรก)</span>'}</td><td>${f ? `<button class="btn btn-ghost btn-sm" data-reset="${a.userId}">รีเซ็ต</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
       </div>`;
-    U.$('#hereBtn').onclick = async () => {
-      try { const p = await getPosition(); U.$('#g1').value = p.lat.toFixed(6); U.$('#g2').value = p.lng.toFixed(6); U.toast(`ได้พิกัดแล้ว (แม่นยำ ±${p.acc} ม.) กดบันทึกเพื่อใช้งาน`); }
-      catch (e) { U.toast(e.message, true); }
-    };
+    window.GeoPick.bind(U.$('#wsForm'), getPosition);
     main.querySelector('tbody').closest('.card') && main.addEventListener('click', (e) => {
       const r = e.target.closest('[data-reset]');
       if (r && confirm('รีเซ็ตใบหน้า? นิสิตจะลงทะเบียนใหม่ในการสแกนครั้งถัดไป')) { S.resetFace(r.dataset.reset); adminWorkSettings(main); }
