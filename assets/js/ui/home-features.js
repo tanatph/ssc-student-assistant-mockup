@@ -76,6 +76,11 @@
     return `<section class="section section-alt hf-section" id="features">
       <div class="hf-blob b1" aria-hidden="true"></div><div class="hf-blob b2" aria-hidden="true"></div>
       <div class="container">
+        <header class="hf-brand">
+          <div class="hf-logo"><img src="assets/images/swu-logo.jpg" alt="" width="64" height="64"><i aria-hidden="true"></i></div>
+          <h1 class="hf-brand-title"><span class="hf-brand-l1">ระบบนิสิตช่วยงาน</span><span class="hf-brand-l2 hf-grad">ศูนย์กีฬาสิรินธร</span></h1>
+          <p class="hf-brand-sub"><span>Sirindhorn Sports Center</span><b> · </b><span>Srinakharinwirot University</span></p>
+        </header>
         <div class="section-head">
           <div><div class="eyebrow">${U.icon('arrow')} Features</div><h2>ทุกอย่างของงาน <span class="hf-grad">อยู่ในแอปเดียว</span></h2><div class="accent-line"></div></div>
           <p>แตะ “วิธีใช้” ที่การ์ด เพื่อดูขั้นตอนสั้น ๆ 3 ขั้น — ใช้ได้ทั้งบนมือถือและคอมพิวเตอร์</p>
