@@ -85,6 +85,7 @@
           <div><div class="eyebrow">${U.icon('arrow')} Features</div><h2>ทุกอย่างของงาน <span class="hf-grad">อยู่ในแอปเดียว</span></h2><div class="accent-line"></div></div>
           <p>แตะ “วิธีใช้” ที่การ์ด เพื่อดูขั้นตอนสั้น ๆ 3 ขั้น — ใช้ได้ทั้งบนมือถือและคอมพิวเตอร์</p>
         </div>
+        ${typeof RULES !== 'undefined' && RULES.lateFine ? `<div class="notice tone-warn hf-fine">${U.icon('clock')}<span>${RULES.lateFine}</span></div>` : ''}
         <div class="hf-filter" role="tablist" aria-label="เลือกกลุ่มผู้ใช้">${FILTERS.map(([k, l]) => `<button type="button" role="tab" data-hf="${k}" aria-selected="${filter === k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}<i class="hf-pill" aria-hidden="true"></i></div>
         <div class="hf-grid">${CARDS.map(card).join('')}</div>
       </div>

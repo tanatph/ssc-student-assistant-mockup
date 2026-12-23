@@ -22,6 +22,8 @@
 @keyframes hfRise { from { opacity: 0; transform: translateY(18px); } }
 @media (max-width: 640px) { .hf-brand { margin-bottom: 30px; } .hf-brand-sub { font-size: 11px; letter-spacing: 1.6px; } .hf-brand-sub span { display: block; } .hf-brand-sub b { display: none; } .hf-brand-sub::before, .hf-brand-sub::after { display: none; } }
 
+.hf-fine { margin: -8px 0 22px; }
+
 /* ตัวกรอง */
 .hf-filter { position: relative; display: inline-flex; gap: 2px; padding: 4px; margin-bottom: 22px; border-radius: 99px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 6px 20px -12px rgba(0,0,0,.25); }
 .hf-filter button { position: relative; z-index: 1; border: 0; background: transparent; font: inherit; font-size: 14px; padding: 8px 16px; border-radius: 99px; color: var(--ink-2); cursor: pointer; transition: color .25s; }

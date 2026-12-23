@@ -235,7 +235,7 @@
       <section class="section" style="padding-top:28px">
         <div class="container">
           <div class="portal-head mb-2">
-            <div><div class="eyebrow">${U.chev()} Staff</div><h2 class="mb-0 flex" style="gap:12px"><a href="#/profile" title="แก้ไขโปรไฟล์">${U.avatar(u.id, 44)}</a>งานของฉัน</h2><span class="muted small">${U.esc(fullName(u.id))} · นิสิตช่วยงาน ฝ่าย${posTh(pos)}</span></div>
+            <div><div class="eyebrow">${U.chev()} Staff</div><h2 class="mb-0 flex" style="gap:12px"><a href="#/profile" title="แก้ไขโปรไฟล์">${U.avatar(u.id, 44)}</a>งานของฉัน</h2><span class="muted small">${U.esc(fullName(u.id))} · นิสิตช่วยงาน ฝ่าย${posTh(pos)}</span>${typeof RULES !== 'undefined' && RULES.lateFine ? `<div class="notice tone-warn small mt-1">${U.icon('clock')}<span>${RULES.lateFine}</span></div>` : ''}</div>
             <div class="flex"><a class="btn btn-ghost btn-sm" href="#/work/incident">${U.icon('alert')} รายงานเหตุ</a><a class="btn btn-ghost btn-sm" href="#/manual">${U.icon('file')} คู่มือ</a><a class="btn btn-soft btn-sm" href="#/chat/staff">${U.icon('chat')} ห้องนิสิตช่วยงาน</a></div>
           </div>
           <nav class="tabs" role="tablist">${WORK_TABS.map(([k, t, ic]) => `<a role="tab" href="#/work${k ? '/' + k : ''}" class="${tab === k ? 'active' : ''}">${U.icon(ic)}<span>${t}</span>${k === 'notifications' && nUnread ? `<span class="dot-count static">${nUnread}</span>` : ''}${k === 'jobs' && openJobs ? `<span class="dot-count static">${openJobs}</span>` : ''}</a>`).join('')}</nav>
