@@ -234,6 +234,8 @@
       </div>
     </section>
 
+    ${window.HomeFeatures ? HomeFeatures.html() : ''}
+
     <section class="section" id="positions">
       <div class="container">
         <div class="section-head">
@@ -324,6 +326,7 @@
         <div class="card">${news.map(newsItem).join('') || '<div class="empty">ยังไม่มีประกาศ</div>'}</div>
       </div>
     </section>`;
+    if (window.HomeFeatures) HomeFeatures.bind(app);
     if (scrollTo) requestAnimationFrame(() => document.getElementById(scrollTo)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 

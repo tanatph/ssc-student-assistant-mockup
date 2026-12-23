@@ -1,10 +1,63 @@
 /* CORE: ตั้งค่างาน + ตารางเวร
    จัดเวรอัตโนมัติ: เลือกคนที่มีเวรน้อยสุดก่อน (เฉลี่ยเท่ากัน ±1) แล้วจับคู่คนกับจุดด้วยต้นทุนต่ำสุด
    ต้นทุน = อยู่จุดเดิมกับเวรก่อน (หนักมาก) + เคยอยู่จุดนี้บ่อย → ธุรการวนสถานที่ไม่ซ้ำและกระจายเท่ากัน */
-defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHolidays', 'removeHolidays', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
+defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHolidays', 'removeHolidays', 'importGovHolidays', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
   const U = CoreUtil, need = U.need;
   const W = () => ctx.db().work;
   const needAdmin = () => need(ctx.user()?.role === 'admin', 'เฉพาะเจ้าหน้าที่เท่านั้น');
+  /* วันหยุดราชการ (ค.ศ.) — ตามกฎหมาย/ประเพณีที่เผยแพร่ก่อนมติ ครม. ประจำปี (Thai PBS 23 พ.ย. 2569)
+     ยังไม่รวมวันพืชมงคล (รอสำนักพระราชวังประกาศ) และวันหยุดพิเศษเพิ่มเติมที่ ครม. อาจประกาศภายหลัง */
+  const GOV_HOLIDAYS = {
+    2027: [
+      ['2027-01-01', 'วันขึ้นปีใหม่'],
+      ['2027-02-21', 'วันมาฆบูชา'],
+      ['2027-02-22', 'วันหยุดชดเชยวันมาฆบูชา'],
+      ['2027-04-06', 'วันจักรี'],
+      ['2027-04-13', 'วันสงกรานต์'],
+      ['2027-04-14', 'วันสงกรานต์'],
+      ['2027-04-15', 'วันสงกรานต์'],
+      ['2027-05-04', 'วันฉัตรมงคล'],
+      ['2027-05-20', 'วันวิสาขบูชา'],
+      ['2027-06-03', 'วันเฉลิมพระชนมพรรษาสมเด็จพระราชินี'],
+      ['2027-07-18', 'วันอาสาฬหบูชา'],
+      ['2027-07-19', 'วันเข้าพรรษา'],
+      ['2027-07-28', 'วันเฉลิมพระชนมพรรษา ร.10'],
+      ['2027-08-12', 'วันเฉลิมพระชนมพรรษาพระพันปีหลวง และวันแม่แห่งชาติ'],
+      ['2027-10-13', 'วันนวมินทรมหาราช'],
+      ['2027-10-23', 'วันปิยมหาราช'],
+      ['2027-10-25', 'วันหยุดชดเชยวันปิยมหาราช'],
+      ['2027-12-05', 'วันชาติ และวันพ่อแห่งชาติ'],
+      ['2027-12-06', 'วันหยุดชดเชยวันพ่อแห่งชาติ'],
+      ['2027-12-10', 'วันรัฐธรรมนูญ'],
+      ['2027-12-31', 'วันสิ้นปี']
+    ]
+  };
+  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T12:00:00Z')) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d;
+  /* เพิ่มวันหยุดหลายวัน [{date,name}] — ข้ามวันที่เป็นวันหยุดอยู่แล้ว · ฉบับร่าง: ลบเวรวันนั้น · ยืนยันแล้ว: นับเวรที่ค้าง */
+  function addHolidays(items) {
+    needAdmin();
+    need(Array.isArray(items) && items.length, 'กรุณาเลือกวันที่อย่างน้อย 1 วัน');
+    const map = new Map();
+    items.forEach(x => {
+      const date = String(x && x.date || ''), name = String(x && x.name || '').trim().slice(0, 80);
+      need(validDate(date), 'วันที่ไม่ถูกต้อง: ' + date);
+      need(name, 'กรุณาระบุชื่อวันหยุด');
+      map.set(date, name);
+    });
+    need(map.size <= 366, 'เลือกได้ไม่เกิน 366 วันต่อครั้ง');
+    const H = W().holidays, added = [], skipped = [];
+    let removed = 0, kept = 0;
+    [...map.keys()].sort().forEach(date => {
+      if (H[date]) { skipped.push(date); return; }
+      H[date] = { name: map.get(date), by: ctx.user().id, ts: ctx.now() };
+      added.push(date);
+      const r = W().roster[date.slice(0, 7)];
+      if (r && r.status === 'draft') { const before = r.shifts.length; r.shifts = r.shifts.filter(s => s.date !== date); const n = before - r.shifts.length; if (n) { removed += n; r.editedAt = ctx.now(); } }
+      else if (r) kept += r.shifts.filter(s => s.date === date && s.userId).length;
+    });
+    need(added.length, 'วันที่เลือกเป็นวันหยุดอยู่แล้วทั้งหมด');
+    return { name: map.size === 1 || new Set(map.values()).size === 1 ? [...map.values()][0] : 'วันหยุดราชการ', added, skipped, removed, kept };
+  }
 
   const WORK_DEFAULTS = {
     workDays: [1, 2, 3, 4, 5],                 // 0 = อาทิตย์ ... 6 = เสาร์
@@ -54,7 +107,16 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
       w.cert = Object.assign({ directorName: '', directorTitle: 'ผู้อำนวยการศูนย์กีฬาสิรินธร', signature: null, autoIssue: false }, w.cert);
     },
     get work() { return W().settings; },
-    saveWorkSettings(p) { needAdmin(); Object.assign(W().settings, p); },
+    saveWorkSettings(p) {
+      needAdmin();
+      /* วันทำงานแยกกะ (เช่น วันอาทิตย์มีแต่กะเช้า) → วันทำงานรวม = วันที่มีอย่างน้อย 1 กะ */
+      if (Array.isArray(p.shifts) && p.shifts.some(d => Array.isArray(d.days))) {
+        p.shifts.forEach(d => { if (Array.isArray(d.days)) d.days = [...new Set(d.days.map(Number).filter(n => n >= 0 && n <= 6))].sort(); });
+        need(p.shifts.some(d => (d.days || []).length), 'กรุณาเลือกวันทำงานอย่างน้อย 1 วัน');
+        p.workDays = [...new Set(p.shifts.flatMap(d => d.days || []))].sort();
+      }
+      Object.assign(W().settings, p);
+    },
     util: U,
 
     /* ---------- กะทำงาน ---------- */
@@ -62,6 +124,9 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
     shiftDef(x) { const id = (x && typeof x === 'object' ? x.shift : x) || 'afternoon', d = W().settings.shifts; return d.find(s => s.id === id) || d[d.length - 1]; },
     shiftTime(x) { const d = S.shiftDef(x); return `${d.start}–${d.end} น.`; },
     shiftLabel(x) { const d = S.shiftDef(x); return `${d.name} ${d.start}–${d.end} น.`; },
+    /* วันทำงานของกะ (0 = อาทิตย์) — กะที่ยังไม่ตั้ง ใช้วันทำงานรวม */
+    shiftDays: (x) => { const d = typeof x === 'object' ? x : W().settings.shifts.find(s => s.id === x); return d && Array.isArray(d.days) ? d.days : W().settings.workDays; },
+    shiftsOn: (date) => W().settings.shifts.filter(d => S.shiftDays(d).includes(U.weekday(date))),
     shiftsText: () => W().settings.shifts.map(d => `${d.name} ${d.start}–${d.end}`).join(' · ') + ' น.',
     staffingFor: (shiftId) => (shiftId === 'morning' ? W().settings.staffingMorning : W().settings.staffing) || {},
     /* จุดปฏิบัติงานของฝ่าย (รวมทุกกะ) */
@@ -73,7 +138,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
     holidays: () => Object.entries(W().holidays).map(([date, h]) => Object.assign({ date }, h)).sort((a, b) => a.date.localeCompare(b.date)),
     holiday: (date) => W().holidays[date] || null,
     /* วันทำงานจริง = ตรงกับวันทำงานประจำสัปดาห์ และไม่ใช่วันหยุด */
-    isWorkDay: (date) => W().settings.workDays.includes(U.weekday(date)) && !W().holidays[date],
+    isWorkDay: (date) => S.shiftsOn(date).length > 0 && !W().holidays[date],
     /* เพิ่ม/แก้ไขวันหยุด (oldDate = วันที่เดิมเมื่อแก้ไขวันที่)
        ตารางฉบับร่างของเดือนนั้น: ลบเวรวันนั้นออกให้อัตโนมัติ · ตารางที่ยืนยันแล้ว: ไม่แตะ แจ้งจำนวนเวรที่ยังค้างให้แอดมินตัดสินใจ */
     setHoliday(date, name, oldDate) {
@@ -93,25 +158,15 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
     removeHoliday(date) { needAdmin(); need(W().holidays[date], 'ไม่พบวันหยุดนี้'); delete W().holidays[date]; },
     /* เพิ่มวันหยุดหลายวันพร้อมกัน (ชื่อเดียวกัน) — วันที่เป็นวันหยุดอยู่แล้วจะข้าม ไม่เขียนทับ */
     setHolidays(dates, name) {
-      needAdmin();
       need(Array.isArray(dates) && dates.length, 'กรุณาเลือกวันที่อย่างน้อย 1 วัน');
-      dates = [...new Set(dates.map(String))].sort();
-      need(dates.length <= 366, 'เลือกได้ไม่เกิน 366 วันต่อครั้ง');
-      dates.forEach(d => need(/^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T12:00:00Z')) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d, 'วันที่ไม่ถูกต้อง: ' + d));
-      name = String(name || '').trim().slice(0, 80);
-      need(name, 'กรุณาระบุชื่อวันหยุด');
-      const H = W().holidays, added = [], skipped = [];
-      let removed = 0, kept = 0;
-      dates.forEach(date => {
-        if (H[date]) { skipped.push(date); return; }
-        H[date] = { name, by: ctx.user().id, ts: ctx.now() };
-        added.push(date);
-        const r = W().roster[date.slice(0, 7)];
-        if (r && r.status === 'draft') { const before = r.shifts.length; r.shifts = r.shifts.filter(s => s.date !== date); const n = before - r.shifts.length; if (n) { removed += n; r.editedAt = ctx.now(); } }
-        else if (r) kept += r.shifts.filter(s => s.date === date && s.userId).length;
-      });
-      need(added.length, 'วันที่เลือกเป็นวันหยุดอยู่แล้วทั้งหมด');
-      return { name, added, skipped, removed, kept };
+      return addHolidays(dates.map(d => ({ date: d, name })));
+    },
+    /* วันหยุดราชการตามปฏิทิน (ชุดที่เตรียมไว้ในระบบ) + เพิ่มทั้งชุดในครั้งเดียว */
+    govHolidays: (year) => (GOV_HOLIDAYS[year] || []).map(([date, name]) => ({ date, name, exists: !!W().holidays[date] })),
+    govHolidayYears: () => Object.keys(GOV_HOLIDAYS),
+    importGovHolidays(year) {
+      need(GOV_HOLIDAYS[year], 'ยังไม่มีข้อมูลวันหยุดราชการปีนี้ในระบบ');
+      return addHolidays(GOV_HOLIDAYS[year].map(([date, name]) => ({ date, name })));
     },
     removeHolidays(dates) {
       needAdmin();
@@ -139,7 +194,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
         if (!staff.length) return;
         dates.forEach(date => {
           const used = new Set();   // 1 คน ไม่เกิน 1 กะต่อวัน
-          s.shifts.forEach(def => {
+          S.shiftsOn(date).forEach(def => {
             const slots = Object.entries(S.staffingFor(def.id)[p.id] || {}).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
             const free = staff.filter(st => !used.has(st.id));
             const k = Math.min(slots.length, free.length);

@@ -922,3 +922,18 @@ details.card summary { cursor: pointer; }
 .md-opt li.keep::before { content: '✓ '; color: var(--good, #16a34a); font-weight: 700; }
 .md-nav { display: flex; justify-content: flex-end; gap: 8px; }
 .md-nav .btn { min-width: 110px; }
+.hol-gov { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; margin-top: 14px; padding: 10px 12px; border-radius: var(--radius-sm); border: 1.5px dashed var(--amber); background: #FFFBF0; }
+.hol-gov > .icon { color: var(--amber); }
+.hol-gov > span { display: grid; min-width: 0; }
+.hol-gov.done { border-style: solid; border-color: var(--line); background: var(--bg); }
+.hol-gov.done > .icon { color: var(--green, #1a8f4a); }
+/* วันทำงานแยกกะ */
+.shd-row td { padding-top: 0 !important; border-top: 0 !important; }
+.shd-days { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shd-days > .small { margin-right: 4px; }
+.shd-day { position: relative; cursor: pointer; }
+.shd-day input { position: absolute; opacity: 0; pointer-events: none; }
+.shd-day span { display: inline-grid; place-items: center; min-width: 34px; height: 30px; padding: 0 6px; border: 1.5px solid var(--line); border-radius: 8px; font-size: 13px; color: var(--ink-2); background: var(--surface); }
+.shd-day.we span { border-style: dashed; }
+.shd-day input:checked + span { background: var(--red-50); border-color: var(--red); border-style: solid; color: var(--ink); font-weight: 700; }
+.shd-day input:focus-visible + span { outline: 2px solid var(--red); outline-offset: 1px; }

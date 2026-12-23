@@ -800,6 +800,7 @@
         </form>
         ${conf.length ? `<div class="notice tone-warn small mt-1">${U.icon('alert')}<span>ตาราง${conf.map(x => T.thMonth(x.k)).join(', ')}ยืนยันแล้ว — เวรวันนั้นจะยังอยู่ ถ้าต้องการลบ ให้ปลดล็อกตารางแล้วลบช่องเวรหรือจัดเวรใหม่</span></div>` : ''}
         ${draft.length ? `<div class="notice tone-info small mt-1">${U.icon('calendar')}<span>ตาราง${draft.map(x => T.thMonth(x.k)).join(', ')}เป็นฉบับร่าง — ระบบจะลบเวรของวันที่เป็นวันหยุดออกให้</span></div>` : ''}
+        ${(() => { const g = S.govHolidays(year), miss = g.filter(h => !h.exists); return g.length ? `<div class="hol-gov ${miss.length ? '' : 'done'}">${U.icon(miss.length ? 'calendar' : 'check')}<span><b>วันหยุดราชการปี ${+year + 543}</b><small class="muted">${miss.length ? `${g.length} วัน รวมวันหยุดชดเชย${miss.length < g.length ? ` · ยังไม่ได้เพิ่ม ${miss.length} วัน` : ''}` : `เพิ่มครบ ${g.length} วันแล้ว`} · วันหยุดพิเศษที่ ครม. ประกาศเพิ่มภายหลัง เพิ่มเองได้ด้านบน</small></span>${miss.length ? `<button type="button" class="btn btn-soft btn-sm" id="govAdd">+ เพิ่ม ${miss.length} วัน</button>` : ''}</div>` : ''; })()}
         <div class="flex between mt-2 mb-1"><b>วันหยุดปี ${+year + 543}${list.length ? ` <span class="muted small">· ${list.length} วัน</span>` : ''}</b><span class="flex"><button class="btn btn-ghost btn-icon btn-sm" data-y="-1" aria-label="ปีก่อน">${U.icon('back')}</button><button class="btn btn-ghost btn-icon btn-sm" data-y="1" aria-label="ปีถัดไป">${U.icon('arrow')}</button></span></div>
         <div class="hol-list">${list.length ? groups(list).map(g => {
           const a = g.days[0], z = g.days[g.days.length - 1], key = a + '|' + g.name;
@@ -830,6 +831,11 @@
         const h = S.holiday(b.dataset.del);
         if (!confirm(`ลบวันหยุด “${h.name}” (${T.thDate(b.dataset.del)})? วันนั้นจะกลับเป็นวันทำงาน`)) return;
         try { sync(); S.removeHoliday(b.dataset.del); if (form.old === b.dataset.del) form = blank(); U.toast('ลบวันหยุดแล้ว'); render(); onSaved(); } catch (e) { U.toast(e.message, true); }
+      });
+      U.$('#govAdd', m) && (U.$('#govAdd', m).onclick = () => {
+        const miss = S.govHolidays(year).filter(h => !h.exists);
+        if (!confirm(`เพิ่มวันหยุดราชการปี ${+year + 543} จำนวน ${miss.length} วัน?\n\n${miss.map(h => `${short(h.date)}  ${h.name}`).join('\n')}`)) return;
+        try { sync(); const res = S.importGovHolidays(+year); U.toast(`เพิ่มวันหยุดราชการ ${res.added.length} วันแล้ว${res.removed ? ` — ลบเวรในฉบับร่าง ${res.removed} ช่อง` : ''}${res.kept ? ` — ตารางยืนยันแล้วยังมีเวร ${res.kept} คนในวันเหล่านั้น` : ''}`); render(); onSaved(); } catch (e) { U.toast(e.message, true); }
       });
       U.$$('[data-delg]', m).forEach(b => b.onclick = () => {
         const days = b.dataset.delg.split(',');
@@ -1271,13 +1277,14 @@
       <form id="wsForm" class="dash-grid">
         <div class="card span-6">
           <h3>วันและเวลาทำงาน</h3>
-          <div class="field"><span class="label">วันทำงาน</span><div class="checks">${days.map((d, i) => `<label><input type="checkbox" name="workDays" value="${i}" ${w.workDays.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>
           <span class="label">กะทำงาน</span>
+          <p class="small muted mb-1">ติ๊กวันทำงานแยกแต่ละกะ เช่น วันอาทิตย์มีแต่กะเช้า — จัดเวรอัตโนมัติจะจัดเฉพาะกะที่ทำงานในวันนั้น</p>
           <div class="table-wrap mb-2" style="border:0"><table class="table compact"><thead><tr><th>กะ</th><th>เริ่มงาน</th><th>เลิกงาน</th><th>นับว่ามาสายหลัง</th></tr></thead>
           <tbody>${w.shifts.map(d => `<tr><td>${SH_TAG(d.id)} <b>${d.name}</b></td>
             <td><input class="input" type="time" name="sh-${d.id}-start" value="${d.start}" aria-label="${d.name} เริ่มงาน" required></td>
             <td><input class="input" type="time" name="sh-${d.id}-end" value="${d.end}" aria-label="${d.name} เลิกงาน" required></td>
-            <td><input class="input" type="time" name="sh-${d.id}-late" value="${d.late}" aria-label="${d.name} นับว่ามาสายหลัง" required></td></tr>`).join('')}</tbody></table></div>
+            <td><input class="input" type="time" name="sh-${d.id}-late" value="${d.late}" aria-label="${d.name} นับว่ามาสายหลัง" required></td></tr>
+            <tr class="shd-row"><td colspan="4"><div class="shd-days" role="group" aria-label="วันทำงาน${d.name}"><span class="small muted">วันทำงาน${d.name}</span>${[1, 2, 3, 4, 5, 6, 0].map(i => `<label class="shd-day ${i === 0 || i === 6 ? 'we' : ''}"><input type="checkbox" name="shd-${d.id}" value="${i}" ${S.shiftDays(d).includes(i) ? 'checked' : ''}><span title="${days[i]}">${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][i]}</span></label>`).join('')}</div></td></tr>`).join('')}</tbody></table></div>
           <div class="form-grid">
             <div class="field"><label for="ws4">ส่งแจ้งเตือนเวรประจำวัน</label><input class="input" type="time" id="ws4" name="reminderTime" value="${w.reminderTime}"></div>
           </div>
@@ -1317,13 +1324,14 @@
     U.$('#wsForm').onsubmit = (e) => {
       e.preventDefault(); const f = e.target;
       const staffOf = (sh) => { const o = {}; POSITIONS.forEach(p => { o[p.id] = {}; LOCATIONS.forEach(l => { const n = +f[`st-${sh}-${p.id}-${l.id}`].value; if (n > 0) o[p.id][l.id] = Math.min(10, n); }); }); return o; };
-      const shifts = S.shiftDefs().map(d => ({ id: d.id, name: d.name, start: f[`sh-${d.id}-start`].value, end: f[`sh-${d.id}-end`].value, late: f[`sh-${d.id}-late`].value }));
+      const shifts = S.shiftDefs().map(d => ({ id: d.id, name: d.name, start: f[`sh-${d.id}-start`].value, end: f[`sh-${d.id}-end`].value, late: f[`sh-${d.id}-late`].value, days: U.$$(`input[name="shd-${d.id}"]:checked`, f).map(i => +i.value) }));
+      if (!shifts.some(d => d.days.length)) return U.toast('กรุณาเลือกวันทำงานอย่างน้อย 1 วัน', true);
       const bad = shifts.find(d => !d.start || !d.end || d.end <= d.start || !d.late);
       if (bad) return U.toast(`${bad.name}: เวลาเลิกงานต้องหลังเวลาเริ่มงาน`, true);
       const lat = parseFloat(f.lat.value), lng = parseFloat(f.lng.value);
       if (!isFinite(lat) || !isFinite(lng)) return U.toast('พิกัดไม่ถูกต้อง', true);
       S.saveWorkSettings({
-        workDays: U.$$('input[name=workDays]:checked', f).map(i => +i.value), shifts,
+        shifts,
         reminderTime: f.reminderTime.value, staffing: staffOf('afternoon'), staffingMorning: staffOf('morning'), geo: { lat, lng, radius: +f.radius.value },
         allowOutside: f.allowOutside.checked, faceThreshold: +f.faceThreshold.value, signerTitle: f.signerTitle.value.trim()
       });

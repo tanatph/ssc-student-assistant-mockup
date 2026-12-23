@@ -8,7 +8,7 @@
   const T = S.util;
   const RED = '#D71920', BLUE = '#1D4ED8';
   const SIZES = [[4, '⅓'], [6, '½'], [8, '⅔'], [12, 'เต็ม']];
-  const TABS = [['apply', 'ข้อมูลการสมัครทำงาน', 'users'], ['work', 'ข้อมูลการปฏิบัติงาน', 'calendar'], ['disc', 'การลงเวลาและระเบียบ', 'clock']];
+  const TABS = [['apply', 'ข้อมูลการสมัครทำงาน', 'users'], ['work', 'ข้อมูลการปฏิบัติงาน', 'calendar'], ['disc', 'การลงเวลาและระเบียบ', 'clock'], ['inc', 'รายงานเหตุ', 'alert']];
   const LEVEL = { yellow: ['ใบเหลือง', '#EAB308'], orange: ['ใบส้ม', '#EA7A0C'], red: ['ใบแดง', RED] };
   const st = { tab: ss('dash-tab') || 'apply', ym: T.dateKey().slice(0, 7), range: ss('dash-range') || 'month', edit: false, all: false };
   function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) { return null; } }
@@ -50,16 +50,35 @@
     return { ym, r, sched, past, wdays, att, mins, jobs, attended: past.filter(x => att.some(a => a.ref === x.id)).length };
   }
   function discCtx() {
-    const end = T.monthDates(st.ym).slice(-1)[0];
-    const [from, to, label] = st.range === 'all' ? ['2000-01-01', '2999-12-31', 'ทั้งหมด']
-      : st.range === '3m' ? [T.addMonth(st.ym, -2) + '-01', end, `${T.thMonth(T.addMonth(st.ym, -2))} – ${T.thMonth(st.ym)}`]
-      : [st.ym + '-01', end, T.thMonth(st.ym)];
+    const [from, to, label] = rangeOf();
     const rep = S.disciplineReport(from, to);
     const recs = S.attendance().filter(x => x.kind === 'shift' && x.date >= from && x.date <= to);
     const lateM = recs.map(x => S.lateMinutes(x)).filter(m => m > 0);
     const days = [...new Set(recs.map(x => x.date).concat(rep.flatMap(p => p.absentDates)))].sort();
     return { from, to, label, rep, recs, lateM, days };
   }
+
+  /* ช่วงเวลาที่เลือก (เดือนนี้ / 3 เดือน / ทั้งหมด) — ใช้ร่วมกันแท็บระเบียบและรายงานเหตุ */
+  function rangeOf() {
+    const end = T.monthDates(st.ym).slice(-1)[0];
+    return st.range === 'all' ? ['2000-01-01', '2999-12-31', 'ทั้งหมด']
+      : st.range === '3m' ? [T.addMonth(st.ym, -2) + '-01', end, `${T.thMonth(T.addMonth(st.ym, -2))} – ${T.thMonth(st.ym)}`]
+      : [st.ym + '-01', end, T.thMonth(st.ym)];
+  }
+  function incCtx() {
+    const [from, to, label] = rangeOf();
+    const all = S.incidents(), list = all.filter(x => x.date >= from && x.date <= to);
+    const open = all.filter(x => x.status !== 'resolved');
+    const days = st.range === 'month' ? T.monthDates(st.ym) : [...new Set(list.map(x => x.date))].sort();
+    const done = list.filter(x => x.status === 'resolved' && x.resolvedAt);
+    const avgH = done.length ? done.reduce((n, x) => n + (x.resolvedAt - x.ts), 0) / done.length / 36e5 : 0;
+    return { from, to, label, all, list, open, days, avgH };
+  }
+  const incShort = (t) => S.incidentType(t).name.split(' / ')[0];
+  const incSev = (id) => S.incidentSev().find(v => v.id === id) || S.incidentSev()[0];
+  const incSt = (id) => S.incidentStatus().find(v => v.id === id) || S.incidentStatus()[0];
+  const sevRank = { high: 0, medium: 1, low: 2 };
+  const durTxt = (h) => !h ? '—' : h < 1 ? Math.max(1, Math.round(h * 60)) + ' นาที' : h < 48 ? (Math.round(h * 10) / 10) + ' ชม.' : Math.round(h / 24) + ' วัน';
 
   /* ================= วิดเจ็ต ================= */
   const WIDGETS = {
@@ -130,6 +149,31 @@
           { name: 'ขาดงาน', short: 'ขาด', values: c.days.map(d => c.rep.reduce((n, p) => n + p.absentDates.filter(x => x === d).length, 0)), color: BLUE, dash: true }] }) : '<p class="muted">ยังไม่มีข้อมูล</p>') },
       { id: 'd-late', title: 'มาสายกี่นาที', size: 4, render: (c) => head('มาสายกี่นาที', 'หน่วย: ครั้ง') + U.vcols([['1–5', 1, 5], ['6–15', 6, 15], ['16–30', 16, 30], ['31+', 31, 1e9]].map(([l, a, b]) => [l + ' น.', c.lateM.filter(m => m >= a && m <= b).length]), 'ครั้ง')
         + `<p class="small muted mt-1 mb-0">${RULES.lateFine}</p>` }
+    ],
+    inc: [
+      { id: 'i-kpi', title: 'ตัวเลขสรุปรายงานเหตุ', size: 12, plain: true, render: (c) => { const res = c.list.filter(x => x.status === 'resolved').length, hi = c.list.filter(x => x.severity === 'high').length;
+        return kpis([
+          ['รายงานเหตุ', c.list.length, c.label, 'alert'],
+          ['ยังไม่ปิดเรื่อง', c.open.length, `ใหม่ ${c.open.filter(x => x.status === 'new').length} · กำลังดำเนินการ ${c.open.filter(x => x.status === 'progress').length} (ทุกช่วงเวลา)`, 'clock'],
+          ['ด่วน / อันตราย', hi, `${pct(hi, c.list.length)}% ของรายงานในช่วงนี้`, 'shield', pct(hi, c.list.length)],
+          ['ปิดเรื่องแล้ว', pct(res, c.list.length) + '%', `${res} จาก ${c.list.length} เรื่อง`, 'checkc', pct(res, c.list.length)],
+          ['เวลาปิดเรื่องเฉลี่ย', durTxt(c.avgH), 'นับจากเวลารายงาน', 'calendar']]); } },
+      { id: 'i-trend', title: 'จำนวนรายงานเหตุรายวัน', size: 8, render: (c) => head('จำนวนรายงานเหตุรายวัน', 'ตามวันที่เกิดเหตุ · หน่วย: เรื่อง') + (c.list.length && c.days.length > 1 ? U.lineChart({
+        title: 'รายงานเหตุรายวัน', labels: c.days, fmtX: fmtD, fmtTip,
+        series: [{ name: 'รายงานทั้งหมด', short: 'ทั้งหมด', values: c.days.map(d => c.list.filter(x => x.date === d).length), color: RED, area: true },
+          { name: 'ด่วน / อันตราย', short: 'ด่วน', values: c.days.map(d => c.list.filter(x => x.date === d && x.severity === 'high').length), color: BLUE, dash: true }] }) : '<p class="muted">ยังไม่มีรายงานเหตุในช่วงนี้</p>') },
+      { id: 'i-status', title: 'สถานะการดำเนินการ', size: 4, render: (c) => { const res = c.list.filter(x => x.status === 'resolved').length;
+        return head('สถานะการดำเนินการ', c.label) + `<div class="ring-row">${U.ring(res, c.list.length, 'ปิดเรื่อง')}<ul class="ring-list">${S.incidentStatus().map(v => `<li><b>${c.list.filter(x => x.status === v.id).length}</b> ${v.name}</li>`).join('')}</ul></div>`; } },
+      { id: 'i-type', title: 'รายงานเหตุตามประเภท', size: 6, render: (c) => { const rows = S.incidentTypes().map(t => [incShort(t.id), c.list.filter(x => x.type === t.id).length]).filter(r => r[1]).sort((a, b) => b[1] - a[1]);
+        return head('รายงานเหตุตามประเภท', 'หน่วย: เรื่อง') + (rows.length ? U.hbars(rows, 'เรื่อง') : '<p class="muted">ยังไม่มีข้อมูล</p>'); } },
+      { id: 'i-loc', title: 'รายงานเหตุตามสถานที่', size: 6, render: (c) => { const n = {}; c.list.forEach(x => { const k = x.location === 'other' ? 'อื่น ๆ' : (LOCATIONS.find(l => l.id === x.location) || {}).short || 'อื่น ๆ'; n[k] = (n[k] || 0) + 1; });
+        const rows = Object.entries(n).sort((a, b) => b[1] - a[1]);
+        return head('รายงานเหตุตามสถานที่', 'หน่วย: เรื่อง') + (rows.length ? U.hbars(rows, 'เรื่อง') : '<p class="muted">ยังไม่มีข้อมูล</p>'); } },
+      { id: 'i-open', title: 'เรื่องที่ยังไม่ปิด', size: 12, render: (c) => { const rows = c.open.slice().sort((a, b) => (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3) || b.ts - a.ts);
+        return head(`เรื่องที่ยังไม่ปิด (${rows.length})`, '<a href="#/admin/incidents">ดูรายงานเหตุทั้งหมด</a>') + (rows.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>วันที่เกิดเหตุ</th><th>เรื่อง</th><th>ประเภท</th><th>สถานที่</th><th>ความเร่งด่วน</th><th>สถานะ</th><th>ผู้รายงาน</th></tr></thead><tbody>${rows.slice(0, 12).map(x => `<tr>
+            <td>${fmtTip(x.date)}<span class="sub">${U.esc(x.time || '')} น.</span></td><td><a href="#/admin/incidents/${x.id}"><b>${U.esc(x.title)}</b></a></td><td>${U.esc(incShort(x.type))}</td>
+            <td>${U.esc(S.incidentWhere(x))}</td><td><span class="badge ${incSev(x.severity).tone}">${incSev(x.severity).name}</span></td><td><span class="badge ${incSt(x.status).tone}">${incSt(x.status).name}</span></td><td>${U.esc(S.chatName(x.userId))}</td></tr>`).join('')}</tbody></table></div>${rows.length > 12 ? `<p class="small muted mt-1 mb-0">และอีก ${rows.length - 12} เรื่อง</p>` : ''}`
+          : `<div class="empty">${U.icon('checkc')}<p>ปิดเรื่องครบทุกรายงานแล้ว</p></div>`); } }
     ]
   };
 
@@ -149,13 +193,13 @@
   /* ================= วาดหน้า ================= */
   function render(main) {
     const tab = WIDGETS[st.tab] ? st.tab : 'apply';
-    const ctx = tab === 'apply' ? applyCtx() : tab === 'work' ? workCtx() : discCtx();
+    const ctx = tab === 'apply' ? applyCtx() : tab === 'work' ? workCtx() : tab === 'inc' ? incCtx() : discCtx();
     const layout = layoutOf(tab);
     const def = (id) => WIDGETS[tab].find(w => w.id === id);
     const shown = layout.filter(x => !x.hidden), hidden = layout.filter(x => x.hidden);
     const period = tab === 'apply' ? `<span class="muted small">ปีการศึกษา ${U.esc(S.settings.academicYear)}</span>`
       : `<div class="flex dw-period"><button class="btn btn-ghost btn-icon btn-sm" data-ym="-1" aria-label="เดือนก่อน">${U.icon('back')}</button><b>${T.thMonth(st.ym)}</b><button class="btn btn-ghost btn-icon btn-sm" data-ym="1" aria-label="เดือนถัดไป">${U.icon('arrow')}</button>
-        ${tab === 'disc' ? `<select class="input" id="dwRange" aria-label="ช่วงเวลา"><option value="month" ${st.range === 'month' ? 'selected' : ''}>เฉพาะเดือนนี้</option><option value="3m" ${st.range === '3m' ? 'selected' : ''}>3 เดือนล่าสุด</option><option value="all" ${st.range === 'all' ? 'selected' : ''}>ทั้งหมด</option></select>` : ''}</div>`;
+        ${tab === 'disc' || tab === 'inc' ? `<select class="input" id="dwRange" aria-label="ช่วงเวลา"><option value="month" ${st.range === 'month' ? 'selected' : ''}>เฉพาะเดือนนี้</option><option value="3m" ${st.range === '3m' ? 'selected' : ''}>3 เดือนล่าสุด</option><option value="all" ${st.range === 'all' ? 'selected' : ''}>ทั้งหมด</option></select>` : ''}</div>`;
     main.innerHTML = `
       <div class="admin-head">
         <div><h2>แดชบอร์ดรายงาน</h2><span class="muted small">อัปเดต ${U.fmtDateTime(Date.now())}</span></div>
