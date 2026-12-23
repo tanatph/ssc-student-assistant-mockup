@@ -14,6 +14,7 @@ defineCoreModule(['sendMessage', 'deleteMessage', 'pinMessage', 'setLocked', 'ma
     canChat(user, roomId) {
       if (!user) return false;
       if (user.role === 'admin') return true;
+      if (user.role === 'removed') return false;
       const room = CHAT_ROOMS.find(r => r.id === roomId);
       return !!room && room.access(S.appOfUser(user.id));
     },

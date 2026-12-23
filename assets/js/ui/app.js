@@ -382,7 +382,7 @@
   /* ---------- public: results ---------- */
   function viewResults() {
     const s = Store.settings;
-    const passed = Store.apps().filter(a => a.status === 'passed' || a.status === 'resigned');
+    const passed = Store.apps().filter(a => (a.status === 'passed' || a.status === 'resigned') && !a.removedAt);
     const groups = POSITIONS.map(p => ({ p, list: passed.filter(a => (a.resultPosition || a.profile.position1) === p.id).sort((a, b) => a.profile.studentId.localeCompare(b.profile.studentId)) }));
     app.innerHTML = `
     <section class="page-hero">
@@ -417,7 +417,7 @@
     if (f) f.onsubmit = (e) => {
       e.preventDefault();
       const q = f.q.value.trim();
-      const a = Store.apps().find(x => x.profile.studentId === q && x.status !== 'draft');
+      const a = Store.apps().find(x => x.profile.studentId === q && x.status !== 'draft' && !x.removedAt);
       const box = $('#lookupResult');
       if (!/^\d{11}$/.test(q)) { box.innerHTML = `<div class="notice tone-warn mt-2">${icon('alert')}กรุณากรอกรหัสนิสิต 11 หลัก</div>`; return; }
       if (!a) box.innerHTML = `<div class="notice tone-neutral mt-2">${icon('search')}ไม่พบใบสมัครของรหัสนิสิตนี้</div>`;
@@ -961,7 +961,7 @@
       <div id="tbl"></div>`;
     const apply = () => {
       const q = filters.q.trim().toLowerCase();
-      const list = Store.apps().filter(a => {
+      const list = Store.apps().filter(a => !a.removedAt).filter(a => {
         const p = a.profile;
         if (filters.pos && p.position1 !== filters.pos && p.position2 !== filters.pos) return false;
         if (filters.status && a.status !== filters.status) return false;
@@ -970,7 +970,7 @@
         return true;
       }).sort((a, b) => (b.submittedAt || b.createdAt) - (a.submittedAt || a.createdAt));
       $('#tbl').innerHTML = applicantTable(list);
-      $('#countLbl').textContent = `แสดง ${list.length} จาก ${Store.apps().length} รายการ`;
+      $('#countLbl').textContent = `แสดง ${list.length} จาก ${Store.apps().filter(a => !a.removedAt).length} รายการ`;
       $('#exportBtn').onclick = () => exportCsv(list);
     };
     $('#fq').oninput = e => { filters.q = e.target.value; apply(); };
@@ -989,6 +989,7 @@
         <div><a href="#/admin/applicants" class="small">${'← '}กลับไปรายชื่อผู้สมัคร</a><h2>${esc(p.fullName || '(ยังไม่กรอกชื่อ)')}</h2><span class="muted small">${esc(u?.email)} · ส่งเมื่อ ${fmtDateTime(a.submittedAt)}</span></div>
         ${badge(a.status)}
       </div>
+      ${a.removedAt ? `<div class="notice tone-warn mb-2">${icon('trash')}<span><b>ลบบัญชีแล้ว</b> เมื่อ ${fmtDateTime(a.removedAt)} — เก็บไว้เฉพาะชื่อและประวัติลงเวลา/ใบประกาศ (ลบถาวรได้ที่ปุ่มด้านขวา)</span></div>` : ''}
       <div class="dash-grid">
         <div class="card span-7">
           <h3>ข้อมูลผู้สมัคร</h3>
@@ -1005,7 +1006,7 @@
         </div>
         <div class="span-5">
           <div class="card card-shadow" style="position:sticky;top:88px">
-            <h3>การพิจารณา</h3>
+            ${a.removedAt ? '<h3>จัดการบัญชี</h3><p class="small muted">บัญชีนี้ถูกลบแล้ว จึงแก้ไขผลการพิจารณาไม่ได้</p>' : `<h3>การพิจารณา</h3>
             <form id="reviewForm">
               <div class="field"><label for="st">สถานะใบสมัคร</label><select class="input" id="st" name="status">${Object.entries(STATUS).map(([k, s]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${s.label}</option>`).join('')}</select></div>
               <div class="field"><label for="rp">ตำแหน่งที่ได้รับคัดเลือก</label><select class="input" id="rp" name="resultPosition"><option value="">ตามตำแหน่งหลัก</option>${POSITIONS.map(x => `<option value="${x.id}" ${a.resultPosition === x.id ? 'selected' : ''}>${x.th}</option>`).join('')}</select><span class="hint">ใช้เมื่อสถานะ “ผ่านการคัดเลือก”</span></div>
@@ -1018,11 +1019,15 @@
               <button class="btn btn-soft btn-sm" data-quick="passed">${icon('award')} ผ่าน</button>
               <button class="btn btn-ghost btn-sm" data-quick="revise">${icon('alert')} ขอเอกสาร</button>
             </div>
+            <div class="divider">จัดการบัญชี</div>`}
+            <button type="button" class="btn btn-ghost btn-sm btn-block md-del" id="delMember">${icon('trash')} ลบ${a.status === 'passed' || a.status === 'resigned' ? 'นิสิตช่วยงาน' : 'ผู้สมัคร'}…</button>
           </div>
         </div>
       </div>`;
     $('#docGrid').onclick = e => { const t = e.target.closest('[data-doc]'); if (!t) return; const [d, i] = t.dataset.doc.split(':'); previewFile(a.docs[d][+i]); };
+    $('#delMember').onclick = () => window.MemberDelete && MemberDelete.open(a);   // ui/member-delete.js
     const f = $('#reviewForm');
+    if (!f) return;   // ลบบัญชีแล้ว
     f.onsubmit = e => {
       e.preventDefault();
       const wasPassed = a.status === 'passed';

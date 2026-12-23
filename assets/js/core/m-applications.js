@@ -52,6 +52,7 @@ defineCoreModule(['saveSettings', 'updateApp', 'submitApplication', 'reviewAppli
     updateApp(id, patch) {
       const a = S.app(id);
       need(a, 'ไม่พบใบสมัคร');
+      need(!a.removedAt, 'บัญชีนี้ถูกลบแล้ว');
       if (!isAdmin()) {
         need(a.userId === me()?.id, 'ไม่มีสิทธิ์แก้ไขใบสมัครนี้');
         need(['draft', 'revise'].includes(a.status), 'ใบสมัครถูกส่งแล้ว แก้ไขไม่ได้');
@@ -75,6 +76,7 @@ defineCoreModule(['saveSettings', 'updateApp', 'submitApplication', 'reviewAppli
       needAdmin();
       const a = S.app(id);
       need(a && STATUS[status], 'ข้อมูลไม่ถูกต้อง');
+      need(!a.removedAt, 'บัญชีนี้ถูกลบแล้ว แก้ไขผลการพิจารณาไม่ได้');
       const wasPassed = a.status === 'passed';
       Object.assign(a, { status, resultPosition: resultPosition || '', adminNote: adminNote || '', updatedAt: ctx.now() });
       if (!wasPassed && status === 'passed') S._systemMessage('staff', `${S.chatName(a.userId)} เข้าร่วมห้องนิสิตช่วยงานแล้ว`);

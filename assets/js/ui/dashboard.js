@@ -187,7 +187,7 @@
     U.$('#dwRange') && (U.$('#dwRange').onchange = (e) => { st.range = e.target.value; ss('dash-range', st.range); rerender(); });
     U.$('#dwAll') && (U.$('#dwAll').onchange = (e) => { st.all = e.target.checked; rerender(); });
     U.$('#dwCsv') && (U.$('#dwCsv').onclick = () => csv(ctx));
-    U.$('#exportBtn') && (U.$('#exportBtn').onclick = () => U.exportCsv(S.apps()));
+    U.$('#exportBtn') && (U.$('#exportBtn').onclick = () => U.exportCsv(S.apps().filter(a => !a.removedAt)));
     U.$('#dwEdit') && (U.$('#dwEdit').onclick = () => { st.edit = true; rerender(); });
     U.$('#dwDone') && (U.$('#dwDone').onclick = () => { st.edit = false; rerender(); U.toast('บันทึกหน้าตาแดชบอร์ดแล้ว'); });
     U.$('#dwReset') && (U.$('#dwReset').onclick = () => { if (confirm('คืนค่าแท็บนี้เป็นค่าเริ่มต้น?')) { layout.splice(0, layout.length, ...defaults(tab)); commit(); } });

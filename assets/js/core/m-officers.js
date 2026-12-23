@@ -84,6 +84,7 @@ defineCoreModule(['approveOfficer', 'rejectOfficer', 'setOfficerActive', 'saveMy
     loginBlock(u) {
       if (u.role === 'officer_pending') return 'บัญชีเจ้าหน้าที่ยังรอผู้ดูแลระบบอนุมัติ';
       if (u.role === 'officer_disabled') return 'บัญชีนี้ถูกระงับการใช้งาน ติดต่อผู้ดูแลระบบ';
+      if (u.role === 'removed') return 'บัญชีนี้ถูกลบแล้ว';
       return '';
     }
   });

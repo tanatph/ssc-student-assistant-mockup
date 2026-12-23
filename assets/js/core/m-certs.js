@@ -54,7 +54,8 @@ defineCoreModule(['saveCertSettings', 'requestExit', 'cancelExit', 'rejectExit',
       Object.values(W().roster).forEach(r => { const n = r.shifts.length; r.shifts = r.shifts.filter(s => !(s.userId === e.userId && s.date > e.lastDay)); removed += n - r.shifts.length; });
       W().jobs.forEach(j => { j.takers = j.takers.filter(t => !(t.userId === e.userId && j.date > e.lastDay)); });
       const year = +U.dateKey(ctx.now()).slice(0, 4) + 543;
-      const seq = W().certs.filter(x => x.no.endsWith('/' + year)).length + 1;
+      // เลขถัดไป = เลขสูงสุดของปีนี้ + 1 (ไม่ซ้ำแม้มีการลบใบประกาศ)
+      const seq = W().certs.filter(x => x.no.endsWith('/' + year)).reduce((m, x) => Math.max(m, parseInt(String(x.no).replace(/^\D*/, ''), 10) || 0), 0) + 1;
       const cert = {
         id: ctx.uid(), no: `SSC ${String(seq).padStart(3, '0')}/${year}`, userId: e.userId,
         name: a.profile.fullName, studentId: a.profile.studentId, faculty: a.profile.faculty, position: pos,
