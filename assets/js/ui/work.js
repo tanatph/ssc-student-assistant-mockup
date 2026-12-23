@@ -719,49 +719,145 @@
   }
 
   /* วันหยุด: แอดมินเพิ่ม/แก้ไข/ลบ — จัดเวรอัตโนมัติจะข้ามวันหยุด
+     เพิ่มได้ 3 แบบ: วันเดียว · ช่วงวันที่ (ข้ามวันหยุดประจำสัปดาห์ได้) · เลือกหลายวันจากปฏิทิน
      preset = { date } (ตั้งวันนี้เป็นวันหยุด) หรือ { date, name, edit: true } (แก้ไขวันหยุดเดิม) */
   function holidayDialog(ym, preset, onSaved) {
     const m = U.modal('');
+    const addD = (d, n) => new Date(Date.parse(d + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+    const isOff = (d) => !S.work.workDays.includes(T.weekday(d));
+    const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+    const short = (d) => T.thDate(d, { day: 'numeric', month: 'short' });
+    const blank = () => ({ mode: sessionStorage.getItem('hol-mode') || 'one', date: '', to: '', name: '', old: null, picks: [], pm: ym, skipOff: true });
     let year = (preset && preset.date || ym).slice(0, 4);
-    let form = preset ? { date: preset.date, name: preset.name || '', old: preset.edit ? preset.date : null } : { date: '', name: '', old: null };
+    let form = Object.assign(blank(), preset ? { mode: 'one', date: preset.date, name: preset.name || '', old: preset.edit ? preset.date : null, pm: preset.date.slice(0, 7) } : {});
+    const open = new Set();
+    /* วันที่ที่จะเพิ่มตามโหมดที่เลือก */
+    const targets = () => {
+      if (form.old || form.mode === 'one') return form.date ? [form.date] : [];
+      if (form.mode === 'pick') return form.picks.slice().sort();
+      if (!form.date) return [];
+      const to = form.to && form.to >= form.date ? form.to : form.date, out = [];
+      for (let d = form.date; d <= to && out.length <= 366; d = addD(d, 1)) if (!(form.skipOff && isOff(d))) out.push(d);
+      return out;
+    };
+    /* รวมวันหยุดชื่อเดียวกันที่ติดกันเป็นกลุ่ม (ช่องว่างที่เป็นวันหยุดประจำสัปดาห์ถือว่าติดกัน) */
+    const groups = (list) => {
+      const out = [];
+      list.forEach(h => {
+        const g = out[out.length - 1];
+        if (g && g.name === h.name) {
+          let d = addD(g.days[g.days.length - 1], 1), ok = true;
+          for (; d < h.date; d = addD(d, 1)) if (!isOff(d)) { ok = false; break; }
+          if (ok) { g.days.push(h.date); return; }
+        }
+        out.push({ name: h.name, days: [h.date] });
+      });
+      return out;
+    };
+    const sync = () => {
+      const f = U.$('#holForm', m); if (!f) return;
+      form.name = f.name.value;
+      if (f.date) form.date = f.date.value;
+      if (f.to) form.to = f.to.value;
+      if (f.skipOff) form.skipOff = f.skipOff.checked;
+    };
+    const picker = () => {
+      const first = T.weekday(form.pm + '-01'), days = T.monthDates(form.pm), sel = new Set(form.picks);
+      return `<div class="hol-pick">
+        <div class="flex between mb-1"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-pm="-1" aria-label="เดือนก่อน">${U.icon('back')}</button><b>${T.thMonth(form.pm)}</b><button type="button" class="btn btn-ghost btn-icon btn-sm" data-pm="1" aria-label="เดือนถัดไป">${U.icon('arrow')}</button></div>
+        <div class="hol-pick-grid">${WD.map(d => `<span class="hol-pick-h">${d}</span>`).join('')}${'<span></span>'.repeat(first)}${days.map(d => {
+          const h = S.holiday(d);
+          return h ? `<span class="hol-pick-d is-hol" title="${U.esc(h.name)}">${+d.slice(8)}</span>`
+            : `<button type="button" class="hol-pick-d ${sel.has(d) ? 'on' : ''} ${isOff(d) ? 'off' : ''}" data-pick="${d}" aria-pressed="${sel.has(d)}" aria-label="${T.thDate(d)}">${+d.slice(8)}</button>`;
+        }).join('')}</div>
+        <div class="hol-pick-legend small muted"><span><i class="lg on"></i>เลือกแล้ว</span><span><i class="lg is-hol"></i>เป็นวันหยุดอยู่แล้ว</span><span><i class="lg off"></i>วันหยุดประจำสัปดาห์</span></div>
+        ${form.picks.length ? `<div class="hol-picked">${form.picks.slice().sort().map(d => `<button type="button" class="chip" data-unpick="${d}" aria-label="เอา ${short(d)} ออก">${short(d)} ${U.icon('x')}</button>`).join('')}<button type="button" class="btn btn-ghost btn-sm" id="pickClear">ล้างทั้งหมด</button></div>` : '<p class="small muted mb-0 mt-1">แตะวันที่ในปฏิทินเพื่อเลือก/ยกเลิก เลือกข้ามเดือนได้</p>'}
+      </div>`;
+    };
     const render = () => {
       const list = S.holidays().filter(h => h.date.startsWith(year));
-      const r = form.date && S.roster(form.date.slice(0, 7));
+      const t = targets(), exist = t.filter(d => S.holiday(d) && d !== form.old), add = t.filter(d => !exist.includes(d));
+      const months = [...new Set(add.map(d => d.slice(0, 7)))].map(k => ({ k, r: S.roster(k) })).filter(x => x.r);
+      const conf = months.filter(x => x.r.status === 'confirmed'), draft = months.filter(x => x.r.status !== 'confirmed');
+      const multi = !form.old && form.mode !== 'one';
+      const tooMany = form.mode === 'range' && t.length > 366;
       U.$('.modal', m).innerHTML = `
         <div class="flex between mb-1"><h3 class="mb-0">${U.icon('calendar')} วันหยุด</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
         <p class="small muted">วันหยุดจะแสดงในตารางเวรของทุกคน และการจัดเวรอัตโนมัติจะไม่จัดเวรในวันนั้น</p>
-        <form id="holForm" class="hol-form">
-          <div class="field"><label for="hd">วันที่</label><input class="input" type="date" id="hd" name="date" required value="${form.date}"></div>
-          <div class="field"><label for="hn">ชื่อวันหยุด</label><input class="input" id="hn" name="name" required maxlength="80" list="holNames" placeholder="เช่น วันขึ้นปีใหม่ / ปิดปรับปรุงสระ" value="${U.esc(form.name)}">
+        ${form.old ? '' : `<div class="seg mb-1" role="tablist" aria-label="วิธีเลือกวันที่">${[['one', 'วันเดียว'], ['range', 'ช่วงวันที่'], ['pick', 'เลือกหลายวัน']].map(([k, l]) => `<button type="button" role="tab" class="seg-btn ${form.mode === k ? 'active' : ''}" aria-selected="${form.mode === k}" data-mode="${k}">${l}</button>`).join('')}</div>`}
+        <form id="holForm" class="hol-form ${multi ? 'multi' : ''}">
+          ${form.old || form.mode === 'one' ? `<div class="field"><label for="hd">วันที่</label><input class="input" type="date" id="hd" name="date" required value="${form.date}"></div>`
+          : form.mode === 'range' ? `<div class="hol-range">
+              <div class="field"><label for="hd">ตั้งแต่วันที่</label><input class="input" type="date" id="hd" name="date" required value="${form.date}"></div>
+              <div class="field"><label for="ht">ถึงวันที่</label><input class="input" type="date" id="ht" name="to" required min="${form.date}" value="${form.to}"></div>
+              <label class="hol-skip small"><input type="checkbox" name="skipOff" ${form.skipOff ? 'checked' : ''}> ข้ามวันหยุดประจำสัปดาห์ (${[0, 1, 2, 3, 4, 5, 6].filter(d => !S.work.workDays.includes(d)).map(d => WD[d]).join(' ') || '—'})</label>
+            </div>`
+          : picker()}
+          <div class="field"><label for="hn">ชื่อวันหยุด</label><input class="input" id="hn" name="name" required maxlength="80" list="holNames" placeholder="${multi ? 'เช่น ปิดภาคเรียน / ปิดปรับปรุงสระ' : 'เช่น วันขึ้นปีใหม่ / ปิดปรับปรุงสระ'}" value="${U.esc(form.name)}">
             <datalist id="holNames">${['วันขึ้นปีใหม่', 'วันสิ้นปี', 'วันมาฆบูชา', 'วันจักรี', 'วันสงกรานต์', 'วันแรงงาน', 'วันฉัตรมงคล', 'วันวิสาขบูชา', 'วันอาสาฬหบูชา', 'วันเข้าพรรษา', 'วันเฉลิมพระชนมพรรษา', 'วันแม่แห่งชาติ', 'วันปิยมหาราช', 'วันพ่อแห่งชาติ', 'วันรัฐธรรมนูญ', 'วันหยุดชดเชย', 'ปิดภาคเรียน', 'ปิดปรับปรุงสถานที่'].map(n => `<option value="${n}">`).join('')}</datalist></div>
-          <div class="hol-actions">${form.old ? '<button type="button" class="btn btn-ghost btn-sm" id="holCancel">ยกเลิกการแก้ไข</button>' : ''}<button class="btn btn-sm">${form.old ? 'บันทึกการแก้ไข' : '+ เพิ่มวันหยุด'}</button></div>
+          ${multi && t.length ? `<div class="hol-sum small">${tooMany ? `<span style="color:var(--red)">ช่วงยาวเกินไป — เลือกได้ไม่เกิน 366 วันต่อครั้ง</span>` : `จะเพิ่ม <b>${add.length}</b> วัน${add.length ? ` (${short(add[0])}${add.length > 1 ? ` – ${short(add[add.length - 1])}` : ''})` : ''}${exist.length ? ` · ข้าม ${exist.length} วันที่เป็นวันหยุดอยู่แล้ว` : ''}`}</div>` : ''}
+          <div class="hol-actions">${form.old ? '<button type="button" class="btn btn-ghost btn-sm" id="holCancel">ยกเลิกการแก้ไข</button>' : ''}<button class="btn btn-sm" ${multi && (!add.length || tooMany) ? 'disabled' : ''}>${form.old ? 'บันทึกการแก้ไข' : multi ? `+ เพิ่มวันหยุด${add.length ? ` ${add.length} วัน` : ''}` : '+ เพิ่มวันหยุด'}</button></div>
         </form>
-        ${r && r.status === 'confirmed' ? `<div class="notice tone-warn small mt-1">${U.icon('alert')}<span>ตาราง${T.thMonth(form.date.slice(0, 7))}ยืนยันแล้ว — เวรวันนั้นจะยังอยู่ ถ้าต้องการลบ ให้ปลดล็อกตารางแล้วลบช่องเวรหรือจัดเวรใหม่</span></div>` : r ? `<div class="notice tone-info small mt-1">${U.icon('calendar')}<span>ตาราง${T.thMonth(form.date.slice(0, 7))}เป็นฉบับร่าง — ระบบจะลบเวรของวันนั้นออกให้</span></div>` : ''}
-        <div class="flex between mt-2 mb-1"><b>วันหยุดปี ${+year + 543}</b><span class="flex"><button class="btn btn-ghost btn-icon btn-sm" data-y="-1" aria-label="ปีก่อน">${U.icon('back')}</button><button class="btn btn-ghost btn-icon btn-sm" data-y="1" aria-label="ปีถัดไป">${U.icon('arrow')}</button></span></div>
-        <div class="hol-list">${list.length ? list.map(h => `<div class="hol-row ${h.date === form.old ? 'editing' : ''}">
-            <span class="date-chip"><b>${+h.date.slice(8)}</b><small>${T.thDate(h.date, { month: 'short' })}</small></span>
-            <span><b>${U.esc(h.name)}</b><small class="muted">${T.thDate(h.date, { weekday: 'long' })}${S.work.workDays.includes(T.weekday(h.date)) ? '' : ' · ตรงกับวันหยุดประจำสัปดาห์'}</small></span>
-            <span class="flex" style="flex-wrap:nowrap"><button class="btn btn-ghost btn-sm" data-edit="${h.date}">แก้ไข</button><button class="btn btn-ghost btn-icon btn-sm" data-del="${h.date}" aria-label="ลบ ${U.esc(h.name)}">${U.icon('x')}</button></span>
-          </div>`).join('') : '<p class="muted small mb-0">ยังไม่มีวันหยุดในปีนี้</p>'}</div>`;
+        ${conf.length ? `<div class="notice tone-warn small mt-1">${U.icon('alert')}<span>ตาราง${conf.map(x => T.thMonth(x.k)).join(', ')}ยืนยันแล้ว — เวรวันนั้นจะยังอยู่ ถ้าต้องการลบ ให้ปลดล็อกตารางแล้วลบช่องเวรหรือจัดเวรใหม่</span></div>` : ''}
+        ${draft.length ? `<div class="notice tone-info small mt-1">${U.icon('calendar')}<span>ตาราง${draft.map(x => T.thMonth(x.k)).join(', ')}เป็นฉบับร่าง — ระบบจะลบเวรของวันที่เป็นวันหยุดออกให้</span></div>` : ''}
+        <div class="flex between mt-2 mb-1"><b>วันหยุดปี ${+year + 543}${list.length ? ` <span class="muted small">· ${list.length} วัน</span>` : ''}</b><span class="flex"><button class="btn btn-ghost btn-icon btn-sm" data-y="-1" aria-label="ปีก่อน">${U.icon('back')}</button><button class="btn btn-ghost btn-icon btn-sm" data-y="1" aria-label="ปีถัดไป">${U.icon('arrow')}</button></span></div>
+        <div class="hol-list">${list.length ? groups(list).map(g => {
+          const a = g.days[0], z = g.days[g.days.length - 1], key = a + '|' + g.name;
+          if (g.days.length === 1) return row(a, g.name);
+          return `<div class="hol-group ${open.has(key) ? 'open' : ''}">
+            <div class="hol-row">
+              <span class="date-chip"><b>${+a.slice(8)}</b><small>${T.thDate(a, { month: 'short' })}</small></span>
+              <span><b>${U.esc(g.name)}</b><small class="muted">${short(a)} – ${short(z)} · ${g.days.length} วัน</small></span>
+              <span class="flex" style="flex-wrap:nowrap"><button class="btn btn-ghost btn-sm" data-open="${U.esc(key)}" aria-expanded="${open.has(key)}">${open.has(key) ? 'ซ่อน' : 'ดูรายวัน'}</button><button class="btn btn-ghost btn-icon btn-sm" data-delg="${g.days.join(',')}" data-n="${U.esc(g.name)}" aria-label="ลบ ${U.esc(g.name)} ทั้ง ${g.days.length} วัน">${U.icon('x')}</button></span>
+            </div>
+            ${open.has(key) ? `<div class="hol-sub">${g.days.map(d => row(d, g.name)).join('')}</div>` : ''}
+          </div>`;
+        }).join('') : '<p class="muted small mb-0">ยังไม่มีวันหยุดในปีนี้</p>'}</div>`;
       const f = U.$('#holForm', m);
-      f.date.onchange = () => { form.date = f.date.value; form.name = f.name.value; render(); };
-      U.$$('[data-y]', m).forEach(b => b.onclick = () => { year = String(+year + +b.dataset.y); render(); });
-      U.$('#holCancel', m) && (U.$('#holCancel', m).onclick = () => { form = { date: '', name: '', old: null }; render(); });
-      U.$$('[data-edit]', m).forEach(b => b.onclick = () => { const h = S.holiday(b.dataset.edit); form = { date: b.dataset.edit, name: h.name, old: b.dataset.edit }; render(); U.$('#hn', m).focus(); });
+      if (f.date) f.date.onchange = () => { sync(); if (form.to && form.to < form.date) form.to = form.date; render(); };
+      if (f.to) f.to.onchange = () => { sync(); render(); };
+      if (f.skipOff) f.skipOff.onchange = () => { sync(); render(); };
+      U.$$('[data-mode]', m).forEach(b => b.onclick = () => { sync(); form.mode = b.dataset.mode; sessionStorage.setItem('hol-mode', form.mode); if (form.mode === 'pick' && form.date && !form.picks.length) form.pm = form.date.slice(0, 7); render(); });
+      U.$$('[data-pm]', m).forEach(b => b.onclick = () => { sync(); form.pm = T.addMonth(form.pm, +b.dataset.pm); render(); });
+      U.$$('[data-pick]', m).forEach(b => b.onclick = () => { sync(); const d = b.dataset.pick, i = form.picks.indexOf(d); i < 0 ? form.picks.push(d) : form.picks.splice(i, 1); render(); });
+      U.$$('[data-unpick]', m).forEach(b => b.onclick = () => { sync(); form.picks = form.picks.filter(d => d !== b.dataset.unpick); render(); });
+      U.$('#pickClear', m) && (U.$('#pickClear', m).onclick = () => { sync(); form.picks = []; render(); });
+      U.$$('[data-y]', m).forEach(b => b.onclick = () => { sync(); year = String(+year + +b.dataset.y); render(); });
+      U.$$('[data-open]', m).forEach(b => b.onclick = () => { sync(); open.has(b.dataset.open) ? open.delete(b.dataset.open) : open.add(b.dataset.open); render(); });
+      U.$('#holCancel', m) && (U.$('#holCancel', m).onclick = () => { form = blank(); render(); });
+      U.$$('[data-edit]', m).forEach(b => b.onclick = () => { const h = S.holiday(b.dataset.edit); form = Object.assign(blank(), { mode: 'one', date: b.dataset.edit, name: h.name, old: b.dataset.edit }); render(); U.$('#hn', m).focus(); });
       U.$$('[data-del]', m).forEach(b => b.onclick = () => {
         const h = S.holiday(b.dataset.del);
         if (!confirm(`ลบวันหยุด “${h.name}” (${T.thDate(b.dataset.del)})? วันนั้นจะกลับเป็นวันทำงาน`)) return;
-        try { S.removeHoliday(b.dataset.del); if (form.old === b.dataset.del) form = { date: '', name: '', old: null }; U.toast('ลบวันหยุดแล้ว'); render(); onSaved(); } catch (e) { U.toast(e.message, true); }
+        try { sync(); S.removeHoliday(b.dataset.del); if (form.old === b.dataset.del) form = blank(); U.toast('ลบวันหยุดแล้ว'); render(); onSaved(); } catch (e) { U.toast(e.message, true); }
+      });
+      U.$$('[data-delg]', m).forEach(b => b.onclick = () => {
+        const days = b.dataset.delg.split(',');
+        if (!confirm(`ลบวันหยุด “${b.dataset.n}” ทั้ง ${days.length} วัน (${short(days[0])} – ${short(days[days.length - 1])})? วันเหล่านั้นจะกลับเป็นวันทำงาน`)) return;
+        try { sync(); const res = S.removeHolidays(days); if (days.includes(form.old)) form = blank(); U.toast(`ลบวันหยุดแล้ว ${res.removed} วัน`); render(); onSaved(); } catch (e) { U.toast(e.message, true); }
       });
       f.onsubmit = (e) => {
-        e.preventDefault();
+        e.preventDefault(); sync();
+        const tail = (res) => `${res.removed ? ` — ลบเวรในฉบับร่าง ${res.removed} ช่อง` : ''}${res.kept ? ` — ตารางยืนยันแล้วยังมีเวร ${res.kept} คนในวันนั้น` : ''}`;
         try {
-          const res = S.setHoliday(f.date.value, f.name.value, form.old);
-          U.toast(`${form.old ? 'แก้ไข' : 'เพิ่ม'}วันหยุด “${res.name}” แล้ว${res.removed ? ` — ลบเวรในฉบับร่าง ${res.removed} ช่อง` : ''}${res.kept ? ` — ตารางยืนยันแล้วยังมีเวร ${res.kept} คนในวันนั้น` : ''}`);
-          year = res.date.slice(0, 4); form = { date: '', name: '', old: null }; render(); onSaved();
+          if (multi) {
+            const res = S.setHolidays(targets(), form.name);
+            U.toast(`เพิ่มวันหยุด “${res.name}” ${res.added.length} วันแล้ว${res.skipped.length ? ` (ข้าม ${res.skipped.length} วันที่มีอยู่แล้ว)` : ''}${tail(res)}`);
+            year = res.added[0].slice(0, 4); form = Object.assign(blank(), { mode: form.mode, pm: form.pm });
+          } else {
+            const res = S.setHoliday(form.date, form.name, form.old);
+            U.toast(`${form.old ? 'แก้ไข' : 'เพิ่ม'}วันหยุด “${res.name}” แล้ว${tail(res)}`);
+            year = res.date.slice(0, 4); form = blank();
+          }
+          render(); onSaved();
         } catch (err) { U.toast(err.message, true); }
       };
     };
+    const row = (d, name) => `<div class="hol-row ${d === form.old ? 'editing' : ''}">
+        <span class="date-chip"><b>${+d.slice(8)}</b><small>${T.thDate(d, { month: 'short' })}</small></span>
+        <span><b>${U.esc(name)}</b><small class="muted">${T.thDate(d, { weekday: 'long' })}${isOff(d) ? ' · ตรงกับวันหยุดประจำสัปดาห์' : ''}</small></span>
+        <span class="flex" style="flex-wrap:nowrap"><button class="btn btn-ghost btn-sm" data-edit="${d}">แก้ไข</button><button class="btn btn-ghost btn-icon btn-sm" data-del="${d}" aria-label="ลบ ${U.esc(name)}">${U.icon('x')}</button></span>
+      </div>`;
     render();
   }
 

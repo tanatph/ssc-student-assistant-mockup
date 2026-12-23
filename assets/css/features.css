@@ -746,8 +746,35 @@ details.card summary { cursor: pointer; }
 .hol-row { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--bg); }
 .hol-row.editing { outline: 2px solid var(--red-100); }
 .hol-row > span:nth-child(2) { display: grid; min-width: 0; }
+.hol-form.multi { grid-template-columns: 1fr; }
+.hol-range { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
+.hol-skip { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: -2px 0 10px; cursor: pointer; }
+.hol-skip input { width: 18px; height: 18px; accent-color: var(--red); }
+.hol-sum { padding: 8px 10px; border-radius: var(--radius-sm); background: var(--red-50); margin-bottom: 8px; }
+.hol-pick { border: 1.5px solid var(--line); border-radius: var(--radius-sm); padding: 8px 10px 10px; margin-bottom: 10px; }
+.hol-pick > .flex, .hol-pick-grid { max-width: 380px; margin-left: auto; margin-right: auto; }
+.hol-pick-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.hol-pick-h { text-align: center; font-size: 12px; color: var(--ink-2); font-weight: 600; }
+.hol-pick-d { aspect-ratio: 1 / 1; max-height: 42px; display: grid; place-items: center; border: 1.5px solid transparent; border-radius: 10px; background: var(--bg); font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; padding: 0; }
+.hol-pick-d.off { color: var(--ink-2); background: transparent; border-color: var(--line); border-style: dashed; }
+.hol-pick-d.on { background: var(--red); border-color: var(--red); color: #fff; font-weight: 700; border-style: solid; }
+.hol-pick-d.is-hol { background: repeating-linear-gradient(135deg, #FFF7E6 0 6px, #FFE9C2 6px 12px); color: var(--amber); font-weight: 600; cursor: default; }
+.hol-pick-d:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.hol-pick-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-top: 8px; }
+.hol-pick-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.hol-pick-legend .lg { width: 12px; height: 12px; border-radius: 4px; display: inline-block; background: var(--bg); }
+.hol-pick-legend .lg.on { background: var(--red); }
+.hol-pick-legend .lg.is-hol { background: #FFE9C2; }
+.hol-pick-legend .lg.off { border: 1.5px dashed var(--line); background: transparent; }
+.hol-picked { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+.hol-picked .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px; border: 1px solid var(--red-100); background: var(--red-50); font: inherit; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+.hol-picked .chip .icon { width: 12px; height: 12px; }
+.hol-group { display: grid; gap: 4px; }
+.hol-sub { display: grid; gap: 4px; padding-left: 14px; border-left: 2px solid var(--line); margin-left: 8px; }
+.hol-sub .hol-row { background: var(--surface); }
 @media (max-width: 640px) {
   .hol-form { grid-template-columns: 1fr; }
+  .hol-range { grid-template-columns: 1fr; }
   .hol-name { font-size: 8.5px; margin: 0 0 2px; }
 }
 

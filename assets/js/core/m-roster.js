@@ -1,7 +1,7 @@
 /* CORE: ตั้งค่างาน + ตารางเวร
    จัดเวรอัตโนมัติ: เลือกคนที่มีเวรน้อยสุดก่อน (เฉลี่ยเท่ากัน ±1) แล้วจับคู่คนกับจุดด้วยต้นทุนต่ำสุด
    ต้นทุน = อยู่จุดเดิมกับเวรก่อน (หนักมาก) + เคยอยู่จุดนี้บ่อย → ธุรการวนสถานที่ไม่ซ้ำและกระจายเท่ากัน */
-defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
+defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHolidays', 'removeHolidays', 'generateRoster', 'updateShift', 'addShift', 'removeShift', 'confirmRoster', 'unlockRoster'], function (S, ctx, api) {
   const U = CoreUtil, need = U.need;
   const W = () => ctx.db().work;
   const needAdmin = () => need(ctx.user()?.role === 'admin', 'เฉพาะเจ้าหน้าที่เท่านั้น');
@@ -91,6 +91,36 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'generateRo
       return { date, name, removed, kept };
     },
     removeHoliday(date) { needAdmin(); need(W().holidays[date], 'ไม่พบวันหยุดนี้'); delete W().holidays[date]; },
+    /* เพิ่มวันหยุดหลายวันพร้อมกัน (ชื่อเดียวกัน) — วันที่เป็นวันหยุดอยู่แล้วจะข้าม ไม่เขียนทับ */
+    setHolidays(dates, name) {
+      needAdmin();
+      need(Array.isArray(dates) && dates.length, 'กรุณาเลือกวันที่อย่างน้อย 1 วัน');
+      dates = [...new Set(dates.map(String))].sort();
+      need(dates.length <= 366, 'เลือกได้ไม่เกิน 366 วันต่อครั้ง');
+      dates.forEach(d => need(/^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d + 'T12:00:00Z')) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d, 'วันที่ไม่ถูกต้อง: ' + d));
+      name = String(name || '').trim().slice(0, 80);
+      need(name, 'กรุณาระบุชื่อวันหยุด');
+      const H = W().holidays, added = [], skipped = [];
+      let removed = 0, kept = 0;
+      dates.forEach(date => {
+        if (H[date]) { skipped.push(date); return; }
+        H[date] = { name, by: ctx.user().id, ts: ctx.now() };
+        added.push(date);
+        const r = W().roster[date.slice(0, 7)];
+        if (r && r.status === 'draft') { const before = r.shifts.length; r.shifts = r.shifts.filter(s => s.date !== date); const n = before - r.shifts.length; if (n) { removed += n; r.editedAt = ctx.now(); } }
+        else if (r) kept += r.shifts.filter(s => s.date === date && s.userId).length;
+      });
+      need(added.length, 'วันที่เลือกเป็นวันหยุดอยู่แล้วทั้งหมด');
+      return { name, added, skipped, removed, kept };
+    },
+    removeHolidays(dates) {
+      needAdmin();
+      need(Array.isArray(dates) && dates.length, 'ไม่ได้เลือกวันหยุด');
+      const H = W().holidays; let n = 0;
+      dates.forEach(d => { if (H[d]) { delete H[d]; n++; } });
+      need(n, 'ไม่พบวันหยุดที่เลือก');
+      return { removed: n };
+    },
     shiftOrder: (s) => Math.max(0, W().settings.shifts.findIndex(d => d.id === (s.shift || 'afternoon'))),
 
     posOfUser(userId) { const a = S.appOfUser(userId); return a && a.status === 'passed' ? (a.resultPosition || a.profile.position1) : null; },
