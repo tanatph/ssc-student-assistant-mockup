@@ -612,7 +612,7 @@
         </div>
         <div class="span-4 grid" style="align-content:start">
           <div class="card"><h3>เวรต่อคน — ฝ่าย${posTh(pos)}</h3>
-            <div class="table-wrap" style="border:0"><table class="table compact"><thead><tr><th>ชื่อ</th><th>รวม</th>${S.shiftDefs().map(d => `<th title="${d.name}">${SH_TAG(d.id)}</th>`).join('')}${locsOfPos.map(l => `<th title="${T.locName(l)}" aria-label="${T.locName(l)}">${U.locIcon(l)}</th>`).join('')}</tr></thead>
+            <div class="table-wrap" style="border:0"><table class="table compact rs-count"><thead><tr><th>ชื่อ</th><th>รวม</th>${S.shiftDefs().map(d => `<th title="${d.name}">${SH_TAG(d.id)}</th>`).join('')}${locsOfPos.map(l => `<th title="${T.locName(l)}" aria-label="${T.locName(l)}">${U.locIcon(l)}</th>`).join('')}</tr></thead>
             <tbody>${staff.map(a => `<tr><td><span class="who-cell">${U.avatar(a.userId, 22)}${U.esc(S.chatName(a.userId))}</span></td><td><b>${counts[a.userId]?.total || 0}</b></td>${S.shiftDefs().map(d => `<td>${counts[a.userId]?.['sh:' + d.id] || 0}</td>`).join('')}${locsOfPos.map(l => `<td>${counts[a.userId]?.[l] || 0}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8" class="muted">ไม่มีนิสิตในฝ่ายนี้</td></tr>'}</tbody></table></div>
             ${staff.length < perDay ? `<div class="notice tone-warn small mt-1">${U.icon('alert')}<span>ฝ่ายนี้มีนิสิต ${staff.length} คน แต่ต้องการ ${perDay} คน/วัน</span></div>` : ''}
           </div>

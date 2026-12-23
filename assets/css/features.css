@@ -368,6 +368,15 @@
 /* ===== admin roster calendar ===== */
 .span-8 { grid-column: span 8; } .span-4 { grid-column: span 4; }
 @media (max-width: 1100px) { .span-8, .span-4 { grid-column: span 12; } }
+/* ไม่ให้ตาราง/ปฏิทินดันคอลัมน์จนกว้างเกินจอ → การ์ดทุกใบกว้างเท่ากัน */
+.span-8, .span-4 { min-width: 0; }
+.span-4.grid, .span-8.grid { grid-template-columns: minmax(0, 1fr); }
+/* ตารางเวรต่อคน: พอดีจอมือถือโดยไม่ต้องเลื่อนข้าง */
+.rs-count th:not(:first-child), .rs-count td:not(:first-child) { text-align: center; }
+.rs-count { font-size: 13px; }
+.rs-count th, .rs-count td { padding: 9px 3px; }
+.rs-count th:first-child, .rs-count td:first-child { padding-left: 6px; }
+.rs-count .who-cell { gap: 5px; }
 .rc-card .cal-d { min-height: 118px; position: relative; }
 .cal-d.click { cursor: pointer; transition: box-shadow .2s, background .2s, transform .2s var(--ease-out); }
 .cal-d.click:hover, .cal-d.click:focus-visible { background: var(--surface); box-shadow: 0 0 0 2px var(--red-100), var(--shadow); transform: translateY(-2px); outline: none; }
