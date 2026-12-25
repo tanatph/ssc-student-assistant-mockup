@@ -43,7 +43,7 @@
     return new Promise((resolve, reject) => {
       if (!navigator.geolocation) return reject(new Error('อุปกรณ์นี้ไม่รองรับ GPS'));
       navigator.geolocation.getCurrentPosition(
-        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy) }),
+        p => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy * 100) / 100, ts: p.timestamp }),
         e => reject(new Error(e.code === 1 ? 'ไม่ได้รับอนุญาตให้เข้าถึงตำแหน่ง — เปิดสิทธิ์ Location ให้เว็บไซต์นี้แล้วลองใหม่' : 'หาตำแหน่งไม่สำเร็จ ลองออกไปที่โล่งแล้วลองใหม่')),
         { enableHighAccuracy: true, timeout: 15000, maximumAge: maxAge });
     });
@@ -217,8 +217,9 @@
     const me = S.currentUser();
     const ref = S.faceRef(me.id);
     const w = S.work;
-    let stream = null, closed = false;
-    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    let stream = null, closed = false, watchId = null;
+    const samples = [];   // พิกัดที่อ่านซ้ำระหว่างสแกน → server ใช้ตรวจ GPS ปลอม (พิกัดนิ่งสนิท/กระโดด)
+    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } };
     const m = U.modal(`
       <div class="scan">
         <div class="flex between"><h3 class="mb-0">${mode === 'in' ? 'สแกนหน้าเข้างาน' : 'สแกนหน้าออกงาน'}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
@@ -264,6 +265,9 @@
       if (closed) { await camP; return stop(); }
       dist = S.distanceM(gps.lat, gps.lng, w.geo.lat, w.geo.lng);
       inside = dist <= w.geo.radius + Math.min(50, gps.acc || 0);
+      samples.push({ lat: gps.lat, lng: gps.lng, acc: gps.acc, t: gps.ts || Date.now() });
+      // อ่านตำแหน่งต่อเนื่องระหว่างยืนยันใบหน้า (หยุดทันทีเมื่อสแกนเสร็จ/ปิดหน้าต่าง)
+      try { watchId = navigator.geolocation.watchPosition(p => { if (samples.length < 12) samples.push({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy * 100) / 100, t: p.timestamp }); }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }); } catch (e) { /* ไม่รองรับก็ข้าม */ }
       // ออกงานนอกพื้นที่ได้ (GPS คลาดตอนกลางคืน/ในอาคาร) แต่บันทึกว่านอกพื้นที่ ให้แอดมินตรวจ
       if (!inside && !w.allowOutside && mode === 'in') { await camP; stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาเข้างานได้ · ถ้าอยู่ในศูนย์กีฬาจริง ลองออกไปที่โล่งให้ GPS แม่นขึ้นแล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
       step('stGps', inside ? 'on' : 'warn');
@@ -357,13 +361,14 @@
       cam.classList.remove('on'); cam.innerHTML = `<img src="${photo}" alt="ภาพขณะลงเวลา">`;
       step('stSave', 'cur');
       try {
-        const scan = { lat: gps.lat, lng: gps.lng, acc: gps.acc, descriptor: descriptor ? Array.from(descriptor) : null, manual: !!manual, via, photo };
+        const scan = { lat: gps.lat, lng: gps.lng, acc: gps.acc, descriptor: descriptor ? Array.from(descriptor) : null, manual: !!manual, via, photo,
+          samples: samples.slice(0, 12), age: gps.ts ? Math.max(0, Date.now() - gps.ts) : null };
         const rec = mode === 'in' ? S.checkIn(task.ref, scan) : S.checkOut(task.ref, scan);
         const res = mode === 'in' ? rec.in : rec.out, face = res.face;
         step('stFace', face.matched === true ? 'on' : 'warn');
         step('stSave', 'on');
         const late = mode === 'in' ? S.lateMinutes(rec) : 0;
-        info(`${U.icon('checkc')}<span><b>${mode === 'in' ? 'ลงเวลาเข้างาน' : 'ลงเวลาออกงาน'} ${T.timeOf(res.ts)} น. สำเร็จ</b>${late ? ` · มาสาย ${late} นาที` : ''}${mode === 'out' ? ` · รวม ${dur(recMinutes(rec))} ชม.` : ''}${!res.inside ? ' · บันทึกว่านอกพื้นที่' : ''}${S.scanState(res) === 'pending' ? ' · รอแอดมินตรวจภาพ' : ''}<br><span class="muted">ปิดกล้องและหยุดใช้ตำแหน่งแล้ว</span></span>`, late || S.scanState(res) === 'pending' ? 'warn' : 'good');
+        info(`${U.icon('checkc')}<span><b>${mode === 'in' ? 'ลงเวลาเข้างาน' : 'ลงเวลาออกงาน'} ${T.timeOf(res.ts)} น. สำเร็จ</b>${late ? ` · มาสาย ${late} นาที` : ''}${mode === 'out' ? ` · รวม ${dur(recMinutes(rec))} ชม.` : ''}${!res.inside ? ' · บันทึกว่านอกพื้นที่' : ''}${res.geo ? ' · แอดมินจะตรวจตำแหน่งเพิ่มเติม' : ''}${S.scanState(res) === 'pending' ? ' · รอแอดมินตรวจภาพ' : ''}<br><span class="muted">ปิดกล้องและหยุดใช้ตำแหน่งแล้ว</span></span>`, late || S.scanState(res) === 'pending' ? 'warn' : 'good');
         acts(`<button class="btn btn-block" data-close>เสร็จสิ้น</button>`);
         done && done();
       } catch (e) { step('stSave', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); }
@@ -1234,13 +1239,14 @@
         <button class="btn btn-block">${U.icon('check')} บันทึก และแจ้งนิสิต</button></form>`);
     U.$('#fxForm', m).onsubmit = (e) => { e.preventDefault(); try { S.fixCheckOut(rec.id, U.$('#fxT', m).value, U.$('#fxN', m).value); m.remove(); U.toast('บันทึกเวลาออกแล้ว'); onDone(); } catch (err) { U.toast(err.message, true); } };
   }
-  const scanCell = (x, rec, part = 'in', r = rec) => `<span class="scan-cell">${x.photo ? `<img ${U.fsrc(x.photo)} data-rev="${r.id}" data-part="${part}" alt="" title="ดูและตรวจภาพ">` : `<span class="ph-mini">${U.icon('user')}</span>`}<span><b>${T.timeOf(x.ts)}</b>${rec ? lateBadge(rec) : ''}<small class="${x.inside === false ? 'warn-text' : 'muted'}">${x.via === 'admin' ? 'แอดมินบันทึกแทน' : ''}${x.inside === false ? 'นอกพื้นที่ ' : ''}${x.dist != null ? x.dist.toLocaleString() + ' ม.' : ''}</small></span></span>`;
+  const scanCell = (x, rec, part = 'in', r = rec) => `<span class="scan-cell">${x.photo ? `<img ${U.fsrc(x.photo)} data-rev="${r.id}" data-part="${part}" alt="" title="ดูและตรวจภาพ">` : `<span class="ph-mini">${U.icon('user')}</span>`}<span><b>${T.timeOf(x.ts)}</b>${rec ? lateBadge(rec) : ''}<small class="${x.inside === false ? 'warn-text' : 'muted'}">${x.via === 'admin' ? 'แอดมินบันทึกแทน' : ''}${x.geo ? '<b class="warn-text" title="' + U.esc(S.geoFlagText(x).join(' · ')) + '">⚠ ตำแหน่งน่าสงสัย</b> ' : ''}${x.inside === false ? 'นอกพื้นที่ ' : ''}${x.dist != null ? x.dist.toLocaleString() + ' ม.' : ''}</small></span></span>`;
 
   const ST_BADGE = { pending: '<span class="badge tone-warn">รอตรวจ</span>', rejected: '<span class="badge tone-bad">ไม่ผ่าน</span>', approved: '<span class="badge tone-good">ตรวจแล้ว ✓</span>', auto: '<span class="badge tone-good">ผ่าน</span>' };
   function reviewBadges(r) {
     const parts = [['in', 'เข้า'], ['out', 'ออก']].filter(([k]) => r[k]);
     const sts = parts.map(([k]) => S.scanState(r[k]));
-    const via = parts.some(([k]) => r[k].via === 'selfie') ? '<span class="badge tone-neutral" title="ถ่ายด้วยแอปกล้อง ไม่ใช่กล้องสด">เซลฟี</span>' : '';
+    const via = (parts.some(([k]) => r[k].via === 'selfie') ? '<span class="badge tone-neutral" title="ถ่ายด้วยแอปกล้อง ไม่ใช่กล้องสด">เซลฟี</span>' : '') +
+      (parts.some(([k]) => r[k].geo) ? ` <span class="badge tone-bad" title="${U.esc(parts.flatMap(([k]) => S.geoFlagText(r[k])).join(' · '))}">ตำแหน่งน่าสงสัย</span>` : '');
     const body = sts.every(x => x === sts[0]) ? ST_BADGE[sts[0]] : parts.map(([, t], i) => `<span class="sub">${t}: ${ST_BADGE[sts[i]]}</span>`).join('');
     return body + ' ' + via;
   }
@@ -1257,7 +1263,7 @@
         el.innerHTML = `<div class="empty">${U.icon('checkc')}<p><b>ตรวจครบ ${list.length} ภาพแล้ว</b></p><button class="btn" data-close>ปิด</button></div>`; return;
       }
       const { rec, part } = list[i], x = rec[part], ref = S.faceRef(rec.userId), st = S.scanState(x);
-      const why = (x.inside === false ? `สแกนนอกพื้นที่ (ห่าง ${(x.dist ?? '-').toLocaleString()} ม.) · ` : '') + (x.face?.enrolled ? 'ลงทะเบียนใบหน้าครั้งแรก — ตรวจว่าเป็นเจ้าของบัญชีจริง' : x.face?.matched === false ? `ใบหน้าไม่ตรงกับที่ลงทะเบียน (ความต่าง ${x.face.distance})` : x.face?.matched == null ? 'นิสิตส่งภาพให้แอดมินตรวจเอง' : `ระบบตรวจผ่าน (ความต่าง ${x.face.distance ?? '-'})`);
+      const why = (x.geo ? `<b>ตำแหน่งน่าสงสัย:</b> ${S.geoFlagText(x).join(' · ')} — ดูฉากหลังว่าอยู่ที่ศูนย์กีฬาจริง · ` : '') + (x.inside === false ? `สแกนนอกพื้นที่ (ห่าง ${(x.dist ?? '-').toLocaleString()} ม.) · ` : '') + (x.face?.enrolled ? 'ลงทะเบียนใบหน้าครั้งแรก — ตรวจว่าเป็นเจ้าของบัญชีจริง' : x.face?.matched === false ? `ใบหน้าไม่ตรงกับที่ลงทะเบียน (ความต่าง ${x.face.distance})` : x.face?.matched == null ? 'นิสิตส่งภาพให้แอดมินตรวจเอง' : `ระบบตรวจผ่าน (ความต่าง ${x.face.distance ?? '-'})`);
       el.innerHTML = `<div class="flex between mb-2"><div><b>${U.esc(heading)}</b> <span class="muted small">${list.length > 1 ? `ภาพที่ ${i + 1} / ${list.length}` : ''}</span></div><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
         <p class="mb-2"><b>${U.esc(fullName(rec.userId))}</b> · ${part === 'in' ? 'เข้างาน' : 'ออกงาน'} ${thShort(rec.date)} ${T.timeOf(x.ts)} น.<span class="sub">${U.esc(rec.kind === 'job' ? rec.title : T.locName(rec.location))} · ${x.inside === false ? '<span class="warn-text">นอกพื้นที่ ' + (x.dist ?? '-').toLocaleString() + ' ม.</span>' : 'ในพื้นที่ ' + (x.dist ?? '-') + ' ม.'} · ${x.via === 'selfie' ? 'ถ่ายเซลฟี' : x.via === 'live' ? 'กล้องสด' : 'ไม่ระบุวิธี'}</span></p>
         <div class="rev-pair">
@@ -1384,6 +1390,7 @@
             if (absent) r.getCell(4).font = font({ color: { argb: 'FFC00000' } });
             if (S.missedOut(rec)) r.getCell(5).font = font({ size: 11, color: { argb: 'FFC00000' } });
             if (rec?.out?.via === 'admin') r.getCell(6).note = 'แอดมินบันทึกแทน' + (rec.out.review?.note ? ': ' + rec.out.review.note : '');
+            [[4, rec?.in], [6, rec?.out]].forEach(([c, x]) => { if (x && x.geo) r.getCell(c).note = (r.getCell(c).note ? r.getCell(c).note + ' / ' : '') + 'ตำแหน่งน่าสงสัย: ' + S.geoFlagText(x).join(', '); });
             if (rec && (rec.in.inside === false)) r.getCell(4).note = (r.getCell(4).note ? r.getCell(4).note + ' / ' : '') + `นอกพื้นที่ ${rec.in.dist} ม.`;
             row++;
           }

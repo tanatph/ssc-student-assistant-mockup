@@ -10,6 +10,27 @@ defineCoreModule(['checkIn', 'checkOut', 'resetFace', 'reviewScan', 'enrollFace'
   const DESC = (d) => Array.isArray(d) && d.length === 128 && d.every(v => isFinite(+v)) ? d.map(Number) : null;
   /* ระยะที่ยอมเผื่อตามความแม่นยำ GPS (ในอาคาร/ตอนกลางคืนพิกัดคลาดได้) สูงสุด 50 ม. */
   const slackOf = (acc) => Math.min(50, Math.max(0, Math.round(+acc || 0)));
+  /* ตรวจสัญญาณของ GPS ปลอม/แอปจำลองตำแหน่ง (เว็บตรวจ "mock location" ของเครื่องตรงๆ ไม่ได้ → ดูจากพฤติกรรมของพิกัด)
+     ไม่บล็อก แต่ติดธง → รอแอดมินตรวจภาพ/ฉากหลัง
+     acc   = ความแม่นยำ ≤ 1 ม. (GPS จริงแทบไม่เคยได้ แต่แอปจำลองมักตั้งเป็น 0–1)
+     static= อ่านพิกัดหลายครั้งระหว่างสแกน (≥ 4 ครั้ง ห่างกัน ≥ 3 วินาที) ได้ค่าเดิมทุกตำแหน่งทศนิยม รวมถึงความแม่นยำ
+     jump  = พิกัดที่อ่านระหว่างสแกนห่างกันเกิน 150 ม. ภายในไม่กี่วินาที
+     stale = ใช้ตำแหน่งเก่าที่เครื่องจำไว้นานเกิน 2 นาที
+     dup   = พิกัดตรงกับการสแกนครั้งก่อน (ของใครก็ได้ ภายใน 60 วัน) ทุกตำแหน่งทศนิยม (~10 ซม.) — GPS จริงไม่ซ้ำแบบนี้ */
+  function geoFlags(scan, lat, lng) {
+    const f = [], acc = +scan.acc, sharp = acc >= 0 && acc <= 20;   // sharp: อ้างว่าแม่นระดับ GPS (ตำแหน่งจาก Wi-Fi ในอาคารซ้ำกันได้ แต่ความแม่นยำจะหยาบกว่า → ไม่นับ)
+    if (scan.acc != null && isFinite(acc) && acc >= 0 && acc <= 1) f.push('acc');
+    const sm = (Array.isArray(scan.samples) ? scan.samples : []).slice(0, 12).map(x => ({ lat: +(x && x.lat), lng: +(x && x.lng), acc: +(x && x.acc), t: +(x && x.t) || 0 })).filter(x => isFinite(x.lat) && isFinite(x.lng));
+    if (sharp && sm.length >= 4 && Math.max(...sm.map(x => x.t)) - Math.min(...sm.map(x => x.t)) >= 3000 &&
+        sm.every(x => x.lat === sm[0].lat && x.lng === sm[0].lng && x.acc === sm[0].acc)) f.push('static');
+    if (sm.length && Math.max(...sm.map(x => U.distanceM(x.lat, x.lng, lat, lng))) > 150) f.push('jump');
+    if (isFinite(+scan.age) && +scan.age > 120000) f.push('stale');
+    const r6 = (v) => +(+v).toFixed(6), since = ctx.now() - 60 * 864e5, la = r6(lat), ln = r6(lng);
+    if (sharp && W().attendance.some(r => ['in', 'out'].some(k => { const x = r[k]; return x && x.ts >= since && x.lat != null && r6(x.lat) === la && r6(x.lng) === ln; }))) f.push('dup');
+    return f;
+  }
+  const GEO_FLAG_TH = { acc: 'ความแม่นยำ GPS สมบูรณ์ผิดปกติ (อาจใช้แอปจำลองตำแหน่ง)', static: 'พิกัดนิ่งสนิททุกครั้งที่อ่าน (GPS จริงจะขยับเล็กน้อย)', jump: 'พิกัดกระโดดไกลระหว่างสแกน', stale: 'ใช้ตำแหน่งเก่าที่เครื่องจำไว้', dup: 'พิกัดซ้ำกับการสแกนครั้งก่อนทุกตำแหน่งทศนิยม' };
+
   /* mode 'out': ออกงานนอกพื้นที่ได้เสมอ แต่บันทึกว่านอกพื้นที่และให้แอดมินตรวจ (กันนิสิตสแกนออกไม่ได้เพราะ GPS คลาด) */
   function evaluate(scan, userId, mode) {
     const w = W().settings;
@@ -25,7 +46,10 @@ defineCoreModule(['checkIn', 'checkOut', 'resetFace', 'reviewScan', 'enrollFace'
     else if (desc && ref) { const d = U.euclid(desc, ref.descriptor); face = { matched: d < w.faceThreshold, distance: +d.toFixed(2), manual: !!scan.manual && d >= w.faceThreshold }; }
     else face = { matched: null, manual: true };
     const via = scan.via === 'selfie' || scan.via === 'live' ? scan.via : null;   // selfie = ถ่ายด้วยแอปกล้อง (ลิงก์ Apps Script), live = กล้องสด
-    return { ts: ctx.now(), lat: +lat.toFixed(6), lng: +lng.toFixed(6), acc: Math.round(+scan.acc || 0), dist, inside, face, via, photo: scan.photo || null };
+    const geo = geoFlags(scan, lat, lng);
+    const res = { ts: ctx.now(), lat: +lat.toFixed(6), lng: +lng.toFixed(6), acc: Math.round((+scan.acc || 0) * 10) / 10, dist, inside, face, via, photo: scan.photo || null };
+    if (geo.length) res.geo = geo;
+    return res;
   }
 
   api({
@@ -43,8 +67,10 @@ defineCoreModule(['checkIn', 'checkOut', 'resetFace', 'reviewScan', 'enrollFace'
     scanState(x) {
       if (!x) return null;
       if (x.review) return x.review.ok ? 'approved' : 'rejected';
-      return !x.face || x.face.matched !== true || x.face.enrolled || x.inside === false ? 'pending' : 'auto';
+      return !x.face || x.face.matched !== true || x.face.enrolled || x.inside === false || (x.geo && x.geo.length) ? 'pending' : 'auto';
     },
+    /* ข้อความอธิบายธงตำแหน่งน่าสงสัย */
+    geoFlagText: (x) => (x && x.geo || []).map(k => GEO_FLAG_TH[k] || k),
     /* เวลาสุดท้ายที่สแกนออกได้ของรายการลงเวลา (ms) — ปกติ 21:00 น. ของวันนั้น
        งานเพิ่มเติมที่เลิกหลัง 21:00 น. → เผื่อ 1 ชั่วโมงหลังเวลาเลิก (ไม่เกิน 23:59 น.) */
     outDeadline(rec) {
