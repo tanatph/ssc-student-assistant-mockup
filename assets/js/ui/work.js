@@ -95,8 +95,96 @@
   const detectOne = async (canvas) => { const det = await faceapi.detectSingleFace(canvas, DET_OPT()).withFaceLandmarks(true).withFaceDescriptor(); return det ? { desc: Array.from(det.descriptor), score: det.detection.score, frame: canvas } : null; };
   /* ใบหน้าอ้างอิง = ค่าเฉลี่ยของหลายเฟรม (เสถียรกว่าเฟรมเดียว → สแกนครั้งต่อไปผ่านง่ายขึ้น) */
   const meanDesc = (list) => list[0].desc.map((_, i) => list.reduce((s, x) => s + x.desc[i], 0) / list.length);
-  const openCamera = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  /* กล้องสดในกรอบ .cam — แอปที่ติดตั้งบนมือถือบางเครื่องได้สัญญาณกล้องแล้วแต่ภาพดำโดยไม่มี error (เช่น WebKit bug 252465)
+     → ถือว่าเปิดสำเร็จเมื่อเห็นภาพจริงเท่านั้น · ภาพดำ = ต่อภาพใหม่ แล้วเปิดกล้องใหม่ · ยังไม่ได้ = 'black' (หน้าจอสลับไปใช้แอปกล้องของเครื่อง)
+     พับแอป/สลับแอป = ปิดกล้องทันที กลับมาแล้วเปิดให้ใหม่
+     start() → 'ok' | 'denied' | 'black' | 'closed' */
+  const CAM_TRIES = [{ width: { ideal: 640 }, height: { ideal: 480 } }, {}];
+  function liveCam(box, { onBusy, onReady, onFail }) {
+    let stream = null, off = false, ready = false, job = null;
+    const video = () => box.querySelector('video');
+    const cut = () => { ready = false; stream?.getTracks().forEach(t => t.stop()); stream = null; const v = video(); if (v) v.srcObject = null; };
+    /* เห็นภาพจริง = มีขนาดภาพ เวลาเดิน และไม่ดำสนิททั้งภาพ */
+    const px = document.createElement('canvas'); px.width = 16; px.height = 12;
+    const ctx = px.getContext('2d', { willReadFrequently: true });
+    const lit = (v) => { ctx.drawImage(v, 0, 0, 16, 12); const d = ctx.getImageData(0, 0, 16, 12).data; for (let i = 0; i < d.length; i++) if (i % 4 !== 3 && d[i] > 12) return true; return false; };
+    async function seen(v, ms) {
+      const t0 = Date.now(); let first = null;
+      for (let n = 0; Date.now() - t0 < ms || n < ms / 250; n++) {   // นับรอบด้วย: เครื่องช้าที่ค้างตอนโหลดโมเดลจะไม่ถูกตัดก่อนเวลา
+        if (off || !stream) return false;
+        if (v.paused) v.play().catch(() => {});
+        if (v.videoWidth && v.readyState >= 2) {
+          if (first == null) first = v.currentTime;
+          else if (v.currentTime !== first && lit(v)) return true;
+        }
+        await sleep(100);
+      }
+      return false;
+    }
+    /* สร้าง <video> ใหม่ทุกครั้ง และแสดงกรอบก่อนสั่งเล่น (iOS ไม่วาดภาพให้วิดีโอที่เริ่มเล่นตอนยังซ่อนอยู่) */
+    function attach(ms) {
+      const v = document.createElement('video');
+      v.id = 'vid'; v.muted = v.playsInline = v.autoplay = true;
+      ['muted', 'playsinline', 'autoplay'].forEach(a => v.setAttribute(a, ''));
+      const old = video(); if (old) { old.srcObject = null; old.replaceWith(v); } else box.prepend(v);
+      box.classList.add('on');
+      v.srcObject = stream; v.play().catch(() => {});
+      return seen(v, ms);
+    }
+    /* ขอกล้อง โดยไม่รอค้างตลอดไป (บางเครื่องไม่ตอบกลับเลย) — กล้องที่มาช้าเกินจะถูกปิดทิ้ง */
+    const ask = (extra) => new Promise((res, rej) => {
+      let late = false;
+      const t = setTimeout(() => { late = true; rej(new Error('timeout')); }, 25000);
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', ...extra }, audio: false }).then(
+        s => { clearTimeout(t); if (late || off) { s.getTracks().forEach(x => x.stop()); rej(new Error('late')); } else res(s); },
+        e => { clearTimeout(t); rej(e); });
+    });
+    const visible = () => document.hidden ? new Promise(r => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : Promise.resolve();
+    async function open() {
+      for (let i = 0; i < CAM_TRIES.length; i++) {
+        await visible();
+        if (off) return 'closed';
+        onBusy(i > 0);
+        try { stream = await ask(CAM_TRIES[i]); } catch (e) {
+          if (off) return 'closed';
+          if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) return 'denied';
+          if (e && e.message === 'timeout') return 'black';
+          await sleep(500); continue;
+        }
+        if (document.hidden) { cut(); i--; continue; }
+        if (await attach(4000) || (i === 0 && !off && stream && await attach(2000))) { ready = true; return 'ok'; }
+        const hid = !stream && !off;   // ถูกปิดเพราะพับแอประหว่างเปิด → ไม่นับเป็นครั้งที่พลาด
+        cut();
+        if (hid) i--;
+        await sleep(500);              // ให้ระบบคืนกล้องก่อนขอใหม่
+      }
+      return off ? 'closed' : 'black';
+    }
+    const start = () => job ||= open().finally(() => { job = null; });
+    const alive = () => { const t = stream?.getVideoTracks()[0], v = video(); return !!(ready && t && t.readyState === 'live' && !t.muted && v && v.videoWidth && !v.paused); };
+    /* ก่อนตรวจใบหน้า/หลังกลับเข้าแอป: ถ้าภาพหยุดไปแล้วให้เปิดใหม่ */
+    async function ensure() {
+      if (off) return false;
+      if (alive() && await seen(video(), 1500)) return true;
+      if (off) return false;
+      if (!job) cut();
+      const r = await start();
+      if (off) return false;
+      if (r === 'ok') { onReady(); return true; }
+      onFail(r); return false;
+    }
+    let was = false;
+    const onVis = () => { if (document.hidden) { was = ready; cut(); } else if (was) { was = false; ensure(); } };
+    const onHide = () => { was = ready; cut(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('pagehide', onHide);
+    return {
+      start, ensure, video,
+      stop() { off = true; cut(); document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onHide); }
+    };
+  }
   const CAM_DENIED = 'เปิดกล้องไม่ได้ — อนุญาตการใช้กล้องให้เว็บไซต์นี้ (ตั้งค่าเบราว์เซอร์ → สิทธิ์ของเว็บไซต์ → กล้อง) แล้วลองใหม่';
+  const CAM_BLACK = 'กล้องในแอปไม่แสดงภาพ — แตะปุ่มด้านล่างเพื่อถ่ายด้วยกล้องของเครื่องแทน';
   const FACE_TIPS = 'หน้าตรง อยู่ในกรอบ แสงสว่างพอ ไม่สวมหมวก หน้ากาก หรือแว่นกันแดด';
 
   /* =========================================================
@@ -107,8 +195,8 @@
     const me = S.currentUser();
     if (!me || !S.isStaff(me)) return;
     if (S.faceRef(me.id)) { U.toast('ลงทะเบียนใบหน้าแล้ว'); return; }
-    let stream = null, closed = false;
-    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    let lens = null, closed = false;
+    const stop = () => { lens?.stop(); lens = null; };
     const m = U.modal(`
       <div class="scan">
         <div class="flex between"><h3 class="mb-0">ลงทะเบียนใบหน้า</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
@@ -147,19 +235,29 @@
       acts('');
       if (!window.isSecureContext) { info(`${U.icon('alert')}<span>กล้องใช้ได้เฉพาะเว็บที่เปิดผ่าน <b>https://</b> เท่านั้น</span>`, 'warn'); return; }
       if (!liveCamera()) return selfie();
-      try { stream = await openCamera(); } catch (e) { info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); acts(`<button class="btn btn-block" id="camOn2">ลองอีกครั้ง</button>`); $('#camOn2').onclick = () => { close(); enrollFlow(onDone); }; return; }
+      const READY = 'จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่มด้านล่าง';
+      const failed = (r) => {
+        stop(); $('#cam').classList.remove('on');
+        if (r !== 'denied') return selfie(`${U.icon('alert')}<span>${CAM_BLACK}</span>`);
+        info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); acts(`<button class="btn btn-block" id="camOn2">ลองอีกครั้ง</button>`); $('#camOn2').onclick = () => { close(); enrollFlow(onDone); };
+      };
+      lens = liveCam($('#cam'), { onBusy: (again) => camMsg(again ? 'กำลังเปิดกล้องใหม่…' : 'กำลังเปิดกล้อง…'), onReady: () => camMsg(READY), onFail: failed });
+      const opened = await lens.start();
       if (closed) return stop();
-      const vid = $('#vid'); vid.srcObject = stream; vid.play().catch(() => {}); $('#cam').classList.add('on');
+      if (opened !== 'ok') return failed(opened);
       camMsg('กำลังโหลดระบบจดจำใบหน้า…');
       try { await loadFace(); } catch (e) { stop(); info(`${U.icon('alert')}<span>โหลดระบบจดจำใบหน้าไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่</span>`, 'warn'); return; }
       if (closed) return stop();
-      camMsg('จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่มด้านล่าง');
+      if (!lens) return;
+      camMsg(READY);
       acts(`<button class="btn btn-block" id="shoot">${U.icon('user')} สแกนใบหน้า</button>`);
       $('#shoot').onclick = async () => {
-        const b = $('#shoot'); b.disabled = true; camMsg('ถือค้างไว้ กำลังตรวจ…');
+        const b = $('#shoot'); b.disabled = true;
+        if (!(await lens.ensure()) || closed) return;
+        camMsg('ถือค้างไว้ กำลังตรวจ…');
         let got = [];
-        try { got = await detectBurst(vid, 4, 220); } catch (e) { /* ตรวจซ้ำได้ */ }
-        if (closed) return;
+        try { got = await detectBurst(lens.video(), 4, 220); } catch (e) { /* ตรวจซ้ำได้ */ }
+        if (closed || !lens) return;
         // ต้องพบใบหน้าอย่างน้อย 3 เฟรม และแต่ละเฟรมคล้ายกัน (ไม่ขยับมาก/ไม่ใช่คนละคน)
         const ok = got.length >= 3 && got.every(x => faceapi.euclideanDistance(x.desc, got[0].desc) < 0.4);
         if (!ok) { b.disabled = false; camMsg(''); info(`${U.icon('alert')}<span>${got.length ? 'ภาพไม่นิ่งพอ — ถือโทรศัพท์นิ่ง ๆ มองกล้องแล้วกดใหม่' : 'ไม่พบใบหน้า — ' + FACE_TIPS}</span>`, 'warn'); return; }
@@ -171,7 +269,8 @@
     /* เปิดผ่านลิงก์ Apps Script: ใช้แอปกล้องของเครื่องถ่ายเซลฟี */
     function selfie(msg) {
       info(msg || `${U.icon('image')}<span>แตะปุ่มด้านล่างเพื่อเปิดกล้อง ถ่ายหน้าตรง · ${FACE_TIPS}</span>`, msg ? 'warn' : 'neutral');
-      acts(`<label class="btn btn-block">${U.icon('image')} ${msg ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>`);
+      acts(`<label class="btn btn-block">${U.icon('image')} ${msg && !msg.includes(CAM_BLACK) ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>${liveCamera() ? '<button class="btn btn-ghost" id="liveAgain">ลองเปิดกล้องในแอปอีกครั้ง</button>' : ''}`);
+      if ($('#liveAgain')) $('#liveAgain').onclick = () => { close(); enrollFlow(onDone); };
       $('#selfieFile').onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
         const again = (t) => selfie(`${U.icon('alert')}<span>${t}</span>`);
@@ -217,9 +316,9 @@
     const me = S.currentUser();
     const ref = S.faceRef(me.id);
     const w = S.work;
-    let stream = null, closed = false, watchId = null;
+    let lens = null, closed = false, watchId = null;
     const samples = [];   // พิกัดที่อ่านซ้ำระหว่างสแกน → server ใช้ตรวจ GPS ปลอม (พิกัดนิ่งสนิท/กระโดด)
-    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } };
+    const stop = () => { lens?.stop(); lens = null; if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; } };
     const m = U.modal(`
       <div class="scan">
         <div class="flex between"><h3 class="mb-0">${mode === 'in' ? 'สแกนหน้าเข้างาน' : 'สแกนหน้าออกงาน'}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
@@ -253,46 +352,57 @@
       acts('');
       if (!window.isSecureContext) { info(`${U.icon('alert')}<span>กล้องและ GPS ใช้ได้เฉพาะเว็บที่เปิดผ่าน <b>https://</b> หรือ <b>localhost</b> เท่านั้น</span>`, 'warn'); return; }
       /* ขอกล้องและ GPS พร้อมกันทันทีที่กด (ทั้งสองอย่างเปิดเฉพาะหลังกดปุ่มนี้) */
-      const vid = U.$('#vid', modalEl);
       const live = liveCamera();
       loadFace().catch(() => {});
-      const camP = live ? openCamera()
-        .then(s => { if (closed) { s.getTracks().forEach(t => t.stop()); return null; } stream = s; vid.srcObject = s; vid.play().catch(() => {}); U.$('#cam', modalEl).classList.add('on'); camMsg('กำลังตรวจตำแหน่ง…'); return s; })
-        .catch(() => 'denied') : null;
+      let hint = 'กำลังตรวจตำแหน่ง…', camOk = false, camErr = '';
+      const say = (t) => { hint = t; if (camOk) camMsg(t); };   // ข้อความในกรอบกล้อง (ระหว่างเปิดกล้องแสดงสถานะกล้องก่อน)
+      const camFailed = (r) => {
+        lens?.stop(); lens = null; U.$('#cam', modalEl).classList.remove('on');
+        if (!gps) { camErr = r; return; }          // ยังไม่ได้ตำแหน่ง → รอ GPS ก่อนแล้วค่อยแจ้ง
+        if (r !== 'denied') return selfie(`${U.icon('alert')}<span>${CAM_BLACK}</span>`);
+        step('stFace', 'bad'); info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); retryBtn();
+      };
+      if (live) lens = liveCam(U.$('#cam', modalEl), {
+        onBusy: (again) => { camOk = false; camMsg(again ? 'กำลังเปิดกล้องใหม่…' : 'กำลังเปิดกล้อง…'); },
+        onReady: () => { camOk = true; camMsg(hint); }, onFail: camFailed });
+      const camP = live ? lens.start().then(r => { if (r === 'ok') { camOk = true; camMsg(hint); } return r; }) : null;
       // 1) GPS
       step('stGps', 'cur'); info(`${U.icon('globe')}<span>กำลังหาตำแหน่ง…</span>`);
-      try { gps = await getPosition(30000); } catch (e) { await camP; stop(); step('stGps', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); return; }
-      if (closed) { await camP; return stop(); }
+      try { gps = await getPosition(30000); } catch (e) { stop(); U.$('#cam', modalEl).classList.remove('on'); if (closed) return; step('stGps', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); return; }
+      if (closed) return stop();
       dist = S.distanceM(gps.lat, gps.lng, w.geo.lat, w.geo.lng);
       inside = dist <= w.geo.radius + Math.min(50, gps.acc || 0);
       samples.push({ lat: gps.lat, lng: gps.lng, acc: gps.acc, t: gps.ts || Date.now() });
       // อ่านตำแหน่งต่อเนื่องระหว่างยืนยันใบหน้า (หยุดทันทีเมื่อสแกนเสร็จ/ปิดหน้าต่าง)
       try { watchId = navigator.geolocation.watchPosition(p => { if (samples.length < 12) samples.push({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy * 100) / 100, t: p.timestamp }); }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 }); } catch (e) { /* ไม่รองรับก็ข้าม */ }
       // ออกงานนอกพื้นที่ได้ (GPS คลาดตอนกลางคืน/ในอาคาร) แต่บันทึกว่านอกพื้นที่ ให้แอดมินตรวจ
-      if (!inside && !w.allowOutside && mode === 'in') { await camP; stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาเข้างานได้ · ถ้าอยู่ในศูนย์กีฬาจริง ลองออกไปที่โล่งให้ GPS แม่นขึ้นแล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
+      if (!inside && !w.allowOutside && mode === 'in') { stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาเข้างานได้ · ถ้าอยู่ในศูนย์กีฬาจริง ลองออกไปที่โล่งให้ GPS แม่นขึ้นแล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
       step('stGps', inside ? 'on' : 'warn');
       // 2) กล้อง + ใบหน้า
       step('stFace', 'cur');
       const where = inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม. — จะบันทึกพร้อมหมายเหตุให้แอดมินตรวจ`;
-      info(`${U.icon('user')}<span>${where}${stream ? '' : ' · เปิดกล้อง…'}</span>`, inside ? 'good' : 'warn');
+      info(`${U.icon('user')}<span>${where}${!live || camOk ? '' : ' · กำลังเปิดกล้อง…'}</span>`, inside ? 'good' : 'warn');
       if (!live) return selfie();
       const got = await camP;
       if (closed) return stop();
-      if (got === 'denied' || !stream) { step('stFace', 'bad'); info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); retryBtn(); return; }
-      camMsg('กำลังโหลดระบบจดจำใบหน้า…');
+      if (!lens) { if (camErr) camFailed(camErr); return; }   // กล้องหยุดไประหว่างรอ GPS
+      if (got !== 'ok') return camFailed(got);
+      info(`${U.icon('user')}<span>${where}</span>`, inside ? 'good' : 'warn');
+      say('กำลังโหลดระบบจดจำใบหน้า…');
       let faceOk = true;
       try { await loadFace(); } catch (e) { faceOk = false; }
       if (closed) return stop();
+      if (!lens) return;
       if (!faceOk) { // ออฟไลน์/โหลดโมเดลไม่ได้ → ถ่ายรูปให้แอดมินตรวจภายหลัง
-        camMsg('');
+        say('');
         info(`${U.icon('alert')}<span>โหลดระบบจดจำใบหน้าไม่ได้ ถ่ายภาพเพื่อให้แอดมินตรวจสอบภายหลังได้</span>`, 'warn');
         acts(`<button class="btn btn-block" id="snap">${U.icon('image')} ถ่ายภาพ</button>`);
-        U.$('#snap', modalEl).onclick = () => finish(null, true, grabFrame(vid), 'live');
+        U.$('#snap', modalEl).onclick = async () => { if (await lens.ensure() && !closed) finish(null, true, grabFrame(lens.video()), 'live'); };
         return;
       }
       /* กดปุ่มแล้วระบบจึงตรวจ (ไม่ตรวจเองอัตโนมัติ) */
       let fails = 0, best = null;
-      camMsg('จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่ม “สแกนใบหน้า”');
+      say('จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่ม “สแกนใบหน้า”');
       const shootUI = () => {
         acts(`${fails && best ? `<button class="btn btn-ghost" id="manual">ส่งให้แอดมินตรวจ</button>` : ''}<button class="btn ${fails && best ? '' : 'btn-block'}" id="shoot">${U.icon('user')} ${fails ? 'สแกนอีกครั้ง' : 'สแกนใบหน้า'}</button>`);
         U.$('#shoot', modalEl).onclick = shoot;
@@ -301,10 +411,12 @@
       shootUI();
       async function shoot() {
         U.$$('#scanActions button', modalEl).forEach(b => b.disabled = true);
+        if (!(await lens.ensure()) || closed) return;
+        const vid = lens.video();
         camMsg('ถือค้างไว้ กำลังตรวจ…');
         let list = [];
         try { list = await detectBurst(vid, 3, 200); } catch (e) { /* กดใหม่ได้ */ }
-        if (closed || !stream) return;
+        if (closed || !lens) return;
         if (!list.length) {
           fails++; camMsg('');
           if (!best) best = { desc: null, frame: grabFrame(vid), d: null };
@@ -325,7 +437,8 @@
     /* ถ่ายเซลฟีด้วยแอปกล้องของเครื่อง → เทียบใบหน้าจากภาพ (ปุ่มเป็น label เพื่อให้มือถือเปิดกล้องได้เสมอ) */
     function selfie(msg) {
       info(msg || `${U.icon('image')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม.`} · แตะปุ่มด้านล่างเพื่อเปิดกล้อง ถ่ายหน้าตรง เห็นใบหน้าชัด ไม่ใส่หมวกหรือหน้ากาก</span>`, msg ? 'warn' : inside ? 'good' : 'warn');
-      acts(`<label class="btn btn-block" id="selfieBtn">${U.icon('image')} ${msg ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>`);
+      acts(`<label class="btn btn-block" id="selfieBtn">${U.icon('image')} ${msg && !msg.includes(CAM_BLACK) ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>${liveCamera() ? '<button class="btn btn-ghost btn-block" id="liveAgain">ลองเปิดกล้องในแอปอีกครั้ง</button>' : ''}`);
+      if (U.$('#liveAgain', modalEl)) U.$('#liveAgain', modalEl).onclick = () => { close(); scanFlow(task, mode, done); };
       U.$('#selfieFile', modalEl).onchange = async (e) => {
         const f = e.target.files[0]; if (!f) return;
         const again = (t) => selfie(`${U.icon('alert')}<span>${t}</span>`);
