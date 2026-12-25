@@ -105,7 +105,7 @@
       { id: 'w-kpi', title: 'ตัวเลขสรุปการปฏิบัติงาน', size: 12, plain: true, render: (c) => kpis([
         ['นิสิตช่วยงาน', S.apps().filter(a => a.status === 'passed').length, `สิ้นสุดการทำงานแล้ว ${S.apps().filter(a => a.status === 'resigned').length} คน`, 'users'],
         ['เวรทั้งเดือน', c.sched.length, c.r ? (c.r.status === 'confirmed' ? `ผ่านไปแล้ว ${c.past.length} เวร` : 'ตารางยังไม่ยืนยัน') : 'ยังไม่มีตาราง', 'calendar'],
-        ['มาทำงานตามเวร', pct(c.attended, c.past.length) + '%', `${c.attended} จาก ${c.past.length} เวร`, 'checkc', pct(c.attended, c.past.length)],
+        ['มาทำงานตามเวร', pct(c.attended, c.past.length) + '%', `${c.attended} จาก ${c.past.length} เวร${c.att.filter(x => S.missedOut(x)).length ? ` · ไม่ได้สแกนออก ${c.att.filter(x => S.missedOut(x)).length}` : ''}`, 'checkc', pct(c.attended, c.past.length)],
         ['ชั่วโมงทำงานรวม', Math.round(c.att.reduce((m, x) => m + c.mins(x), 0) / 60), 'ชั่วโมง (เวรประจำ)', 'clock'],
         ['งานเพิ่มเติม', c.jobs.length, `มีผู้รับ ${c.jobs.reduce((n, j) => n + j.takers.length, 0)} จาก ${c.jobs.reduce((n, j) => n + j.slots, 0)} ที่`, 'megaphone']]) },
       { id: 'w-daily', title: 'เวรตามตาราง และการมาทำงานรายวัน', size: 12, render: (c) => head('เวรตามตาราง และการมาทำงานรายวัน', 'วันทำงาน · หน่วย: คน') + (c.wdays.length ? U.lineChart({

@@ -77,6 +77,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
     geo: { lat: 14.1062, lng: 100.9907, radius: 500 },   // ⚠ พิกัดตัวอย่าง ตั้งค่าจริงในหน้า "ตั้งค่างาน"
     allowOutside: false,
     faceThreshold: 0.5,
+    outDeadline: '21:00',                      // หลังเวลานี้ของวันนั้น ยังไม่สแกนออก = "ไม่ได้สแกนออก"
     signerTitle: 'นักวิชาการศึกษา'
   };
 
@@ -115,6 +116,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
         need(p.shifts.some(d => (d.days || []).length), 'กรุณาเลือกวันทำงานอย่างน้อย 1 วัน');
         p.workDays = [...new Set(p.shifts.flatMap(d => d.days || []))].sort();
       }
+      if (p.outDeadline != null) need(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(p.outDeadline)), 'เวลาปิดสแกนออกไม่ถูกต้อง');
       Object.assign(W().settings, p);
     },
     util: U,

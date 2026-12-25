@@ -1211,6 +1211,8 @@
     }
     animatePage();
     onScroll();
+    // นิสิตช่วยงานที่ยังไม่ลงทะเบียนใบหน้า → ป๊อปอัพชวนลงทะเบียน (ครั้งเดียวต่อการเปิดแอป)
+    if (window.FaceScan) setTimeout(() => window.FaceScan.prompt(seg), 400);
   }
   window.addEventListener('hashchange', route);
   Store.onError((e) => { toast(e.message, true); route(); });

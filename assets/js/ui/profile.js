@@ -108,6 +108,18 @@
     });
   }
 
+  /* ใบหน้าสำหรับลงเวลา: ลงทะเบียนครั้งแรกที่นี่ แล้วใช้เทียบทุกครั้งที่สแกนเข้า–ออกงาน */
+  function faceCard(u) {
+    const f = S.faceRef(u.id), st = S.faceState(u.id);
+    return `<div class="card mt-2 status-card" id="pfFaceCard">
+      <span class="big-ico ${f ? 'tone-good' : 'tone-warn'}">${f ? `<img ${U.fsrc(f.photo)} alt="" class="face-thumb">` : U.icon('user')}</span>
+      <div><span class="muted small">ใบหน้าสำหรับสแกนลงเวลา</span>
+        <h3 class="mb-0">${!f ? 'ยังไม่ได้ลงทะเบียน' : st === 'pending' ? 'ลงทะเบียนแล้ว · รอแอดมินยืนยัน' : 'ลงทะเบียนแล้ว'}</h3>
+        <p class="small muted mb-0">${f ? `ลงทะเบียนเมื่อ ${U.fmtDateTime(f.ts)} · ถ้าเปลี่ยนลุคมากจนสแกนไม่ผ่าน แจ้งพี่แอดมินเพื่อรีเซ็ต แล้วลงทะเบียนใหม่ที่นี่` : 'ลงทะเบียนครั้งเดียวก่อนเริ่มงาน ระบบจะใช้ใบหน้านี้เทียบทุกครั้งที่สแกนเข้า–ออกงาน (ใช้กล้องเฉพาะตอนกดสแกน)'}</p>
+        ${f ? '' : `<button class="btn btn-sm mt-1" id="pfFace">${U.icon('eye')} ลงทะเบียนใบหน้า</button>`}</div>
+    </div>`;
+  }
+
   function view() {
     const u = S.currentUser();
     if (!u) { location.hash = '#/login'; return; }
@@ -131,6 +143,7 @@
           </form>
           <a class="btn btn-ghost btn-sm mt-2" href="#/password">${U.icon('lock')} เปลี่ยนรหัสผ่าน</a>
         </div>
+        ${S.isStaff(u) ? faceCard(u) : ''}
         ${window.PushUI ? '<div class="card mt-2" id="pfPush"></div>' : ''}
         <div class="card mt-2"><h3>ตัวอย่างการแสดงผล</h3>
           <div class="pf-preview">
@@ -161,6 +174,7 @@
     });
     U.$('#pfDel') && (U.$('#pfDel').onclick = () => { if (confirm('ลบรูปโปรไฟล์?')) save({ avatar: null }, 'ลบรูปโปรไฟล์แล้ว'); });
     window.PushUI && PushUI.card(U.$('#pfPush'));
+    U.$('#pfFace') && (U.$('#pfFace').onclick = () => window.FaceScan.enroll(() => view()));
     U.$('#pfForm').onsubmit = (e) => { e.preventDefault(); save({ nickname: U.$('#pfNick').value }, 'บันทึกชื่อเล่นแล้ว'); };
   }
 

@@ -66,17 +66,164 @@
     img.src = url;
   });
 
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  /* ภาพจากกล้องสด → canvas (ไม่กลับซ้าย–ขวา ให้ตรงกับภาพเซลฟีและใบหน้าที่ลงทะเบียน) */
+  function grabFrame(vid) {
+    const vw = vid.videoWidth || 640, vh = vid.videoHeight || 480, c = document.createElement('canvas');
+    c.width = Math.min(640, vw); c.height = Math.round(vh * c.width / vw);
+    c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+    return c;
+  }
+  const toPhoto = (canvas) => {
+    if (canvas.width <= 320) return canvas.toDataURL('image/jpeg', 0.6);
+    const c = document.createElement('canvas'); c.width = 320; c.height = Math.round(canvas.height * 320 / canvas.width);
+    c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', 0.6);
+  };
+  const DET_OPT = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 });
+  /* กดปุ่มแล้วตรวจ: อ่านหลายเฟรมติดกัน (กันภาพเบลอ/กะพริบตา) คืนเฉพาะเฟรมที่พบใบหน้า */
+  async function detectBurst(vid, n = 3, gap = 200) {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (!vid.srcObject) break;
+      const frame = grabFrame(vid);
+      const det = await faceapi.detectSingleFace(frame, DET_OPT()).withFaceLandmarks(true).withFaceDescriptor();
+      if (det) out.push({ desc: Array.from(det.descriptor), score: det.detection.score, frame });
+      if (i < n - 1) await sleep(gap);
+    }
+    return out;
+  }
+  const detectOne = async (canvas) => { const det = await faceapi.detectSingleFace(canvas, DET_OPT()).withFaceLandmarks(true).withFaceDescriptor(); return det ? { desc: Array.from(det.descriptor), score: det.detection.score, frame: canvas } : null; };
+  /* ใบหน้าอ้างอิง = ค่าเฉลี่ยของหลายเฟรม (เสถียรกว่าเฟรมเดียว → สแกนครั้งต่อไปผ่านง่ายขึ้น) */
+  const meanDesc = (list) => list[0].desc.map((_, i) => list.reduce((s, x) => s + x.desc[i], 0) / list.length);
+  const openCamera = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  const CAM_DENIED = 'เปิดกล้องไม่ได้ — อนุญาตการใช้กล้องให้เว็บไซต์นี้ (ตั้งค่าเบราว์เซอร์ → สิทธิ์ของเว็บไซต์ → กล้อง) แล้วลองใหม่';
+  const FACE_TIPS = 'หน้าตรง อยู่ในกรอบ แสงสว่างพอ ไม่สวมหมวก หน้ากาก หรือแว่นกันแดด';
+
+  /* =========================================================
+     ลงทะเบียนใบหน้าครั้งแรก (จากหน้าโปรไฟล์ / ป๊อปอัพหลังเข้าระบบ)
+     เปิดกล้องเฉพาะตอนกดปุ่ม ไม่ใช้ GPS — ภาพนี้ใช้เทียบในการสแกนเข้า–ออกงานครั้งต่อไป
+     ========================================================= */
+  function enrollFlow(onDone) {
+    const me = S.currentUser();
+    if (!me || !S.isStaff(me)) return;
+    if (S.faceRef(me.id)) { U.toast('ลงทะเบียนใบหน้าแล้ว'); return; }
+    let stream = null, closed = false;
+    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    const m = U.modal(`
+      <div class="scan">
+        <div class="flex between"><h3 class="mb-0">ลงทะเบียนใบหน้า</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
+        <p class="muted small mb-2">ทำครั้งเดียว ระบบจะใช้ใบหน้านี้เทียบทุกครั้งที่สแกนเข้า–ออกงาน</p>
+        <div class="cam" id="cam"><video id="vid" playsinline muted></video><div class="cam-guide"></div><div class="cam-msg" id="camMsg"></div></div>
+        <div id="scanInfo" class="notice tone-neutral small">${U.icon('user')}<span><b>วิธีถ่าย:</b> ${FACE_TIPS} · ใช้กล้องเฉพาะตอนนี้ ไม่ใช้ตำแหน่ง GPS</span></div>
+        <div class="flex mt-2" id="scanActions"><button class="btn btn-block" id="camOn">${U.icon('eye')} เปิดกล้อง</button></div>
+      </div>`);
+    const $ = (s) => U.$(s, m);
+    const info = (html, tone = 'neutral') => { const el = $('#scanInfo'); el.className = `notice tone-${tone} small`; el.innerHTML = html; };
+    const camMsg = (t) => { $('#camMsg').textContent = t; };
+    const acts = (html) => { $('#scanActions').innerHTML = html; };
+    const close = () => { closed = true; stop(); m.remove(); window.removeEventListener('hashchange', close); };
+    m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) { e.stopPropagation(); close(); } }, true);
+    window.addEventListener('hashchange', close);
+    loadFace().catch(() => {});
+
+    const confirmShot = (desc, frame, again) => {
+      stop();
+      const photo = toPhoto(frame), cam = $('#cam');
+      cam.classList.add('on'); cam.innerHTML = `<img src="${photo}" alt="ภาพใบหน้าที่จะลงทะเบียน">`;
+      info(`${U.icon('checkc')}<span>พบใบหน้าแล้ว ตรวจว่าภาพชัด เห็นใบหน้าเต็ม แล้วกด <b>ใช้ภาพนี้</b></span>`, 'good');
+      acts(`<button class="btn btn-ghost" id="redo">สแกนใหม่</button><button class="btn" id="useIt">${U.icon('check')} ใช้ภาพนี้</button>`);
+      $('#redo').onclick = () => { close(); enrollFlow(onDone); };
+      $('#useIt').onclick = () => {
+        try {
+          S.enrollFace({ descriptor: desc, photo });
+          info(`${U.icon('checkc')}<span><b>ลงทะเบียนใบหน้าสำเร็จ</b> · แอดมินจะตรวจยืนยันภาพนี้ · ปิดกล้องแล้ว</span>`, 'good');
+          acts(`<button class="btn btn-block" data-close>เสร็จสิ้น</button>`);
+          onDone && onDone();
+        } catch (e) { info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); }
+      };
+    };
+
+    $('#camOn').onclick = async () => {
+      acts('');
+      if (!window.isSecureContext) { info(`${U.icon('alert')}<span>กล้องใช้ได้เฉพาะเว็บที่เปิดผ่าน <b>https://</b> เท่านั้น</span>`, 'warn'); return; }
+      if (!liveCamera()) return selfie();
+      try { stream = await openCamera(); } catch (e) { info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); acts(`<button class="btn btn-block" id="camOn2">ลองอีกครั้ง</button>`); $('#camOn2').onclick = () => { close(); enrollFlow(onDone); }; return; }
+      if (closed) return stop();
+      const vid = $('#vid'); vid.srcObject = stream; vid.play().catch(() => {}); $('#cam').classList.add('on');
+      camMsg('กำลังโหลดระบบจดจำใบหน้า…');
+      try { await loadFace(); } catch (e) { stop(); info(`${U.icon('alert')}<span>โหลดระบบจดจำใบหน้าไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่</span>`, 'warn'); return; }
+      if (closed) return stop();
+      camMsg('จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่มด้านล่าง');
+      acts(`<button class="btn btn-block" id="shoot">${U.icon('user')} สแกนใบหน้า</button>`);
+      $('#shoot').onclick = async () => {
+        const b = $('#shoot'); b.disabled = true; camMsg('ถือค้างไว้ กำลังตรวจ…');
+        let got = [];
+        try { got = await detectBurst(vid, 4, 220); } catch (e) { /* ตรวจซ้ำได้ */ }
+        if (closed) return;
+        // ต้องพบใบหน้าอย่างน้อย 3 เฟรม และแต่ละเฟรมคล้ายกัน (ไม่ขยับมาก/ไม่ใช่คนละคน)
+        const ok = got.length >= 3 && got.every(x => faceapi.euclideanDistance(x.desc, got[0].desc) < 0.4);
+        if (!ok) { b.disabled = false; camMsg(''); info(`${U.icon('alert')}<span>${got.length ? 'ภาพไม่นิ่งพอ — ถือโทรศัพท์นิ่ง ๆ มองกล้องแล้วกดใหม่' : 'ไม่พบใบหน้า — ' + FACE_TIPS}</span>`, 'warn'); return; }
+        const best = got.slice().sort((a, c) => c.score - a.score)[0];
+        confirmShot(meanDesc(got), best.frame);
+      };
+    };
+
+    /* เปิดผ่านลิงก์ Apps Script: ใช้แอปกล้องของเครื่องถ่ายเซลฟี */
+    function selfie(msg) {
+      info(msg || `${U.icon('image')}<span>แตะปุ่มด้านล่างเพื่อเปิดกล้อง ถ่ายหน้าตรง · ${FACE_TIPS}</span>`, msg ? 'warn' : 'neutral');
+      acts(`<label class="btn btn-block">${U.icon('image')} ${msg ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>`);
+      $('#selfieFile').onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const again = (t) => selfie(`${U.icon('alert')}<span>${t}</span>`);
+        if (Date.now() - f.lastModified > SELFIE_MAX_AGE) return again('ภาพนี้ไม่ได้เพิ่งถ่าย — กรุณาถ่ายรูปใหม่ตอนนี้');
+        acts(''); info(`${U.icon('user')}<span>กำลังตรวจใบหน้า…</span>`);
+        try {
+          const shot = await photoToCanvas(f); await loadFace();
+          const r = await detectOne(shot);
+          if (closed) return;
+          if (!r) return again('ไม่พบใบหน้าในภาพ — ' + FACE_TIPS);
+          confirmShot(r.desc, shot);
+        } catch (err) { if (!closed) again(err.message || 'ตรวจใบหน้าไม่สำเร็จ'); }
+      };
+    }
+  }
+
+  /* ป๊อปอัพหลังเข้าระบบ: นิสิตช่วยงานที่ยังไม่ลงทะเบียนใบหน้า → ชวนไปลงทะเบียนก่อน (ครั้งละ 1 ครั้งต่อการเปิดแอป) */
+  let facePrompted = false;
+  function facePrompt(seg) {
+    const me = S.currentUser();
+    if (facePrompted || !me || !S.isStaff(me) || S.faceRef(me.id) || me.mustChangePassword) return;
+    if (['login', 'password', 'register', 'profile'].includes(seg && seg[0]) || document.querySelector('.modal-back, dialog[open]')) return;
+    facePrompted = true;
+    const m = U.modal(`<div class="face-prompt">
+        <span class="big-ico tone-info">${U.icon('user')}</span>
+        <h3>ลงทะเบียนใบหน้าก่อนเริ่มงาน</h3>
+        <p class="muted">คุณยังไม่ได้ลงทะเบียนใบหน้า ระบบต้องใช้ใบหน้านี้เทียบทุกครั้งที่ <b>สแกนเข้า–ออกงาน</b> ใช้เวลาไม่ถึง 1 นาที</p>
+        <div class="notice tone-neutral small">${U.icon('shield')}<span>ระบบจะขอใช้กล้องเฉพาะตอนที่คุณกดสแกนเท่านั้น และปิดกล้องทันทีเมื่อเสร็จ</span></div>
+        <div class="flex mt-2"><button class="btn btn-ghost" data-close>ไว้ทีหลัง</button><button class="btn" id="fpGo">${U.icon('eye')} ลงทะเบียนใบหน้าเลย</button></div>
+      </div>`);
+    const gone = () => { m.remove(); window.removeEventListener('ssc-fresh', fresh); };
+    const fresh = () => { if (S.faceRef(me.id)) gone(); };   // ข้อมูลล่าสุดมาถึงแล้วพบว่าลงทะเบียนไว้ (จากอีกเครื่อง)
+    window.addEventListener('ssc-fresh', fresh);
+    m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-close]')) { e.stopPropagation(); gone(); } }, true);
+    U.$('#fpGo', m).onclick = () => { gone(); location.hash = '#/profile'; setTimeout(() => enrollFlow(() => { if (location.hash.startsWith('#/profile')) EXT.routes.profile(); }), 60); };
+  }
+  window.FaceScan = { enroll: enrollFlow, prompt: facePrompt };
+
+  /* =========================================================
+     สแกนเข้า–ออกงาน: กดเริ่ม → GPS + เปิดกล้อง → กดปุ่ม "สแกนใบหน้า" → ระบบตรวจ → บันทึก
+     ========================================================= */
   function scanFlow(task, mode, done) {
     const me = S.currentUser();
     const ref = S.faceRef(me.id);
     const w = S.work;
-    let stream = null, timer = null, closed = false;
-    const stop = () => { clearInterval(timer); timer = null; stream?.getTracks().forEach(t => t.stop()); stream = null; };
+    let stream = null, closed = false;
+    const stop = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; };
     const m = U.modal(`
       <div class="scan">
         <div class="flex between"><h3 class="mb-0">${mode === 'in' ? 'สแกนหน้าเข้างาน' : 'สแกนหน้าออกงาน'}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
-        <p class="muted small mb-2">${U.esc(task.title)} · ${task.start}–${task.end} น.</p>
-        <ol class="scan-steps"><li id="stGps">${U.icon('globe')}<span>ตรวจตำแหน่ง GPS</span></li><li id="stFace">${U.icon('user')}<span>${ref ? 'ยืนยันใบหน้า' : 'ลงทะเบียนใบหน้า (ครั้งแรก)'}</span></li><li id="stSave">${U.icon('check')}<span>บันทึกเวลา</span></li></ol>
+        <p class="muted small mb-2">${U.esc(task.title)} · ${task.start}–${task.end} น.${mode === 'out' ? ` · สแกนออกได้ถึง ${T.timeOf(S.outDeadline(task.record))} น.` : ''}</p>
+        <ol class="scan-steps"><li id="stGps">${U.icon('globe')}<span>ตรวจตำแหน่ง GPS</span></li><li id="stFace">${U.icon('user')}<span>ยืนยันใบหน้า</span></li><li id="stSave">${U.icon('check')}<span>บันทึกเวลา</span></li></ol>
         <div class="cam" id="cam"><video id="vid" playsinline muted></video><div class="cam-guide"></div><div class="cam-msg" id="camMsg"></div></div>
         <div id="scanInfo" class="notice tone-neutral small">${U.icon('shield')}<span>ระบบจะขอใช้ <b>กล้อง</b> และ <b>ตำแหน่ง GPS</b> เฉพาะตอนลงเวลานี้เท่านั้น และปิดกล้องทันทีเมื่อสแกนเสร็จ ภาพใบหน้าใช้เพื่อยืนยันตัวตนการเข้างานเท่านั้น</span></div>
         <div class="flex mt-2" id="scanActions"><button class="btn btn-block" id="startScan">${U.icon('eye')} เริ่มสแกน</button></div>
@@ -84,39 +231,50 @@
     const modalEl = m;
     const info = (html, tone = 'neutral') => { const el = U.$('#scanInfo', modalEl); el.className = `notice tone-${tone} small`; el.innerHTML = html; };
     const step = (id, state) => { const el = U.$('#' + id, modalEl); el.className = state; };
-    const camMsg = (t) => { U.$('#camMsg', modalEl).textContent = t; };
+    const camMsg = (t) => { const el = U.$('#camMsg', modalEl); if (el) el.textContent = t; };
+    const acts = (html) => { U.$('#scanActions', modalEl).innerHTML = html; };
     const close = () => { closed = true; stop(); modalEl.remove(); window.removeEventListener('hashchange', close); };
     modalEl.addEventListener('click', e => { if (e.target === modalEl || e.target.closest('[data-close]')) { e.stopPropagation(); close(); } }, true);
     window.addEventListener('hashchange', close);
+
+    // ยังไม่ลงทะเบียนใบหน้า → ให้ลงทะเบียนก่อน (หรือส่งภาพให้แอดมินตรวจ ถ้าลงทะเบียนไม่ได้ตอนนี้)
+    if (!ref) {
+      U.$('#cam', modalEl).hidden = true;
+      info(`${U.icon('user')}<span><b>ยังไม่ได้ลงทะเบียนใบหน้า</b><br>ลงทะเบียนใบหน้าก่อน (ทำครั้งเดียว) แล้วระบบจะพากลับมาสแกน${mode === 'in' ? 'เข้า' : 'ออก'}งานต่อ</span>`, 'warn');
+      acts(`<button class="btn btn-ghost" id="noRef">ส่งภาพให้แอดมินตรวจแทน</button><button class="btn" id="goEnroll">${U.icon('eye')} ลงทะเบียนใบหน้า</button>`);
+      U.$('#goEnroll', modalEl).onclick = () => { close(); enrollFlow(() => setTimeout(() => { U.$$('.modal-back').forEach(x => x.remove()); scanFlow(task, mode, done); }, 900)); };
+      U.$('#noRef', modalEl).onclick = () => { U.$('#cam', modalEl).hidden = false; acts(`<button class="btn btn-block" id="startScan">${U.icon('eye')} เริ่มสแกน</button>`); U.$('#startScan', modalEl).onclick = start; };
+    } else U.$('#startScan', modalEl).onclick = () => start();
     loadFace().catch(() => {}); // โหลดโมเดลล่วงหน้าระหว่างรอ GPS
 
-    U.$('#startScan', modalEl).onclick = async () => {
-      U.$('#scanActions', modalEl).innerHTML = '';
+    let gps = null, inside = true, dist = 0;
+    async function start() {
+      acts('');
       if (!window.isSecureContext) { info(`${U.icon('alert')}<span>กล้องและ GPS ใช้ได้เฉพาะเว็บที่เปิดผ่าน <b>https://</b> หรือ <b>localhost</b> เท่านั้น</span>`, 'warn'); return; }
-      /* ขอกล้องและ GPS พร้อมกันทันทีที่กด (ทั้งสองอย่างเปิดเฉพาะหลังกดปุ่มนี้)
-         เดิมรอ GPS เสร็จก่อนแล้วค่อยขอกล้อง → ในแอปที่ติดตั้งบนมือถือ ป๊อปอัพกล้องขึ้นช้าหลายวินาที */
+      /* ขอกล้องและ GPS พร้อมกันทันทีที่กด (ทั้งสองอย่างเปิดเฉพาะหลังกดปุ่มนี้) */
       const vid = U.$('#vid', modalEl);
       const live = liveCamera();
       loadFace().catch(() => {});
-      const camP = live ? navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+      const camP = live ? openCamera()
         .then(s => { if (closed) { s.getTracks().forEach(t => t.stop()); return null; } stream = s; vid.srcObject = s; vid.play().catch(() => {}); U.$('#cam', modalEl).classList.add('on'); camMsg('กำลังตรวจตำแหน่ง…'); return s; })
         .catch(() => 'denied') : null;
       // 1) GPS
       step('stGps', 'cur'); info(`${U.icon('globe')}<span>กำลังหาตำแหน่ง…</span>`);
-      let gps;
       try { gps = await getPosition(30000); } catch (e) { await camP; stop(); step('stGps', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); return; }
       if (closed) { await camP; return stop(); }
-      const dist = S.distanceM(gps.lat, gps.lng, w.geo.lat, w.geo.lng);
-      const inside = dist <= w.geo.radius;
-      if (!inside && !w.allowOutside) { await camP; stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาได้</span>`, 'warn'); retryBtn(); return; }
+      dist = S.distanceM(gps.lat, gps.lng, w.geo.lat, w.geo.lng);
+      inside = dist <= w.geo.radius + Math.min(50, gps.acc || 0);
+      // ออกงานนอกพื้นที่ได้ (GPS คลาดตอนกลางคืน/ในอาคาร) แต่บันทึกว่านอกพื้นที่ ให้แอดมินตรวจ
+      if (!inside && !w.allowOutside && mode === 'in') { await camP; stop(); U.$('#cam', modalEl).classList.remove('on'); step('stGps', 'bad'); info(`${U.icon('alert')}<span>คุณอยู่นอกพื้นที่ศูนย์กีฬา (ห่าง ${dist.toLocaleString()} ม. เกินรัศมี ${w.geo.radius} ม.) ไม่สามารถลงเวลาเข้างานได้ · ถ้าอยู่ในศูนย์กีฬาจริง ลองออกไปที่โล่งให้ GPS แม่นขึ้นแล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
       step('stGps', inside ? 'on' : 'warn');
       // 2) กล้อง + ใบหน้า
       step('stFace', 'cur');
-      info(`${U.icon('user')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม. — จะบันทึกพร้อมหมายเหตุ`}${stream ? '' : ' · เปิดกล้อง…'}</span>`, inside ? 'good' : 'warn');
+      const where = inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม. — จะบันทึกพร้อมหมายเหตุให้แอดมินตรวจ`;
+      info(`${U.icon('user')}<span>${where}${stream ? '' : ' · เปิดกล้อง…'}</span>`, inside ? 'good' : 'warn');
       if (!live) return selfie();
       const got = await camP;
       if (closed) return stop();
-      if (got === 'denied' || !stream) { step('stFace', 'bad'); info(`${U.icon('alert')}<span>เปิดกล้องไม่ได้ — อนุญาตการใช้กล้องให้เว็บไซต์นี้แล้วลองใหม่</span>`, 'warn'); retryBtn(); return; }
+      if (got === 'denied' || !stream) { step('stFace', 'bad'); info(`${U.icon('alert')}<span>${CAM_DENIED}</span>`, 'warn'); retryBtn(); return; }
       camMsg('กำลังโหลดระบบจดจำใบหน้า…');
       let faceOk = true;
       try { await loadFace(); } catch (e) { faceOk = false; }
@@ -124,96 +282,95 @@
       if (!faceOk) { // ออฟไลน์/โหลดโมเดลไม่ได้ → ถ่ายรูปให้แอดมินตรวจภายหลัง
         camMsg('');
         info(`${U.icon('alert')}<span>โหลดระบบจดจำใบหน้าไม่ได้ ถ่ายภาพเพื่อให้แอดมินตรวจสอบภายหลังได้</span>`, 'warn');
-        U.$('#scanActions', modalEl).innerHTML = `<button class="btn btn-block" id="snap">${U.icon('image')} ถ่ายภาพ</button>`;
-        U.$('#snap', modalEl).onclick = () => finish(null, true);
+        acts(`<button class="btn btn-block" id="snap">${U.icon('image')} ถ่ายภาพ</button>`);
+        U.$('#snap', modalEl).onclick = () => finish(null, true, grabFrame(vid), 'live');
         return;
       }
-      camMsg('มองกล้อง ให้ใบหน้าอยู่ในกรอบ');
-      const started = Date.now();
-      let hits = 0, best = null, busy = false, lastDesc = null;
-      timer = setInterval(async () => {
-        if (busy || !stream) return; busy = true;
-        try {
-          const det = await faceapi.detectSingleFace(vid, new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptor();
-          if (closed || !stream) return;
-          if (!det) { hits = 0; camMsg(Date.now() - started > 4000 ? 'ไม่พบใบหน้า — เพิ่มแสง และหันหน้าตรงเข้ากล้อง' : 'มองกล้อง ให้ใบหน้าอยู่ในกรอบ'); return; }
-          const desc = Array.from(det.descriptor);
-          if (!ref) { hits++; camMsg('พบใบหน้า ถือค้างไว้…'); if (hits >= 3) finish(desc); return; }
-          const d = faceapi.euclideanDistance(desc, ref.descriptor);
-          best = best == null ? d : Math.min(best, d);
-          if (d < w.faceThreshold) { hits++; camMsg('ใบหน้าตรงกัน ✓'); if (hits >= 2) finish(desc); }
-          else { hits = 0; lastDesc = desc; camMsg('ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้'); }
-          if (Date.now() - started > 15000) {
-            clearInterval(timer);
-            info(`${U.icon('alert')}<span>ยืนยันใบหน้าไม่สำเร็จ (ความต่าง ${best?.toFixed(2)}) ลองใหม่ในที่แสงสว่าง หรือส่งภาพให้แอดมินตรวจ</span>`, 'warn');
-            U.$('#scanActions', modalEl).innerHTML = `<button class="btn btn-ghost" id="again">ลองใหม่</button><button class="btn" id="manual">ส่งให้แอดมินตรวจ</button>`;
-            U.$('#again', modalEl).onclick = () => { close(); scanFlow(task, mode, done); };
-            U.$('#manual', modalEl).onclick = () => finish(lastDesc, true);
-          }
-        } finally { busy = false; }
-      }, 350);
+      /* กดปุ่มแล้วระบบจึงตรวจ (ไม่ตรวจเองอัตโนมัติ) */
+      let fails = 0, best = null;
+      camMsg('จัดใบหน้าให้อยู่ในกรอบ แล้วกดปุ่ม “สแกนใบหน้า”');
+      const shootUI = () => {
+        acts(`${fails && best ? `<button class="btn btn-ghost" id="manual">ส่งให้แอดมินตรวจ</button>` : ''}<button class="btn ${fails && best ? '' : 'btn-block'}" id="shoot">${U.icon('user')} ${fails ? 'สแกนอีกครั้ง' : 'สแกนใบหน้า'}</button>`);
+        U.$('#shoot', modalEl).onclick = shoot;
+        if (U.$('#manual', modalEl)) U.$('#manual', modalEl).onclick = () => finish(ref ? best.desc : null, true, best.frame, 'live');
+      };
+      shootUI();
+      async function shoot() {
+        U.$$('#scanActions button', modalEl).forEach(b => b.disabled = true);
+        camMsg('ถือค้างไว้ กำลังตรวจ…');
+        let list = [];
+        try { list = await detectBurst(vid, 3, 200); } catch (e) { /* กดใหม่ได้ */ }
+        if (closed || !stream) return;
+        if (!list.length) {
+          fails++; camMsg('');
+          if (!best) best = { desc: null, frame: grabFrame(vid), d: null };
+          info(`${U.icon('alert')}<span>ไม่พบใบหน้า — ${FACE_TIPS} แล้วกดสแกนอีกครั้ง</span>`, 'warn');
+          return shootUI();
+        }
+        if (!ref) { const b = list.sort((a, c) => c.score - a.score)[0]; return finish(null, true, b.frame, 'live'); }
+        list.forEach(x => { x.d = faceapi.euclideanDistance(x.desc, ref.descriptor); });
+        const top = list.sort((a, c) => a.d - c.d)[0];
+        if (!best || best.d == null || top.d < best.d) best = top;
+        if (top.d < w.faceThreshold) return finish(top.desc, false, top.frame, 'live');
+        fails++; camMsg('ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้');
+        info(`${U.icon('alert')}<span>ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้ (ความต่าง ${top.d.toFixed(2)}) — หันหน้าตรง เพิ่มแสง แล้วกดสแกนอีกครั้ง หรือกด <b>ส่งให้แอดมินตรวจ</b> เพื่อบันทึกเวลาไว้ก่อน</span>`, 'warn');
+        shootUI();
+      }
+    }
 
-      /* ถ่ายเซลฟีด้วยแอปกล้องของเครื่อง → เทียบใบหน้าจากภาพ (ปุ่มเป็น label เพื่อให้มือถือเปิดกล้องได้เสมอ) */
-      function selfie(msg) {
-        info(msg || `${U.icon('image')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม.`} · แตะปุ่มด้านล่างเพื่อเปิดกล้อง ถ่ายหน้าตรง เห็นใบหน้าชัด ไม่ใส่หมวกหรือหน้ากาก</span>`, msg ? 'warn' : inside ? 'good' : 'warn');
-        U.$('#scanActions', modalEl).innerHTML = `<label class="btn btn-block" id="selfieBtn">${U.icon('image')} ${msg ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>`;
-        U.$('#selfieFile', modalEl).onchange = async (e) => {
-          const f = e.target.files[0]; if (!f) return;
-          const again = (t) => selfie(`${U.icon('alert')}<span>${t}</span>`);
-          if (Date.now() - f.lastModified > SELFIE_MAX_AGE) return again('ภาพนี้ไม่ได้เพิ่งถ่าย — กรุณาถ่ายรูปใหม่ตอนนี้');
-          U.$('#scanActions', modalEl).innerHTML = '';
-          info(`${U.icon('user')}<span>กำลังตรวจใบหน้า…</span>`);
-          let shot;
-          try { shot = await photoToCanvas(f); } catch (err) { return again(err.message); }
-          if (closed) return;
-          const cam = U.$('#cam', modalEl);
-          cam.classList.add('on'); cam.innerHTML = `<img src="${shot.toDataURL('image/jpeg', 0.7)}" alt="ภาพขณะลงเวลา">`;
-          const toAdmin = (t, desc) => {
-            again(t);
-            U.$('#scanActions', modalEl).insertAdjacentHTML('beforeend', '<button class="btn btn-ghost btn-block" id="manual">ส่งให้แอดมินตรวจ</button>');
-            U.$('#manual', modalEl).onclick = () => finish(desc, true, shot);
-          };
-          let det;
-          try {
-            await loadFace();
-            det = await faceapi.detectSingleFace(shot, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptor();
-          } catch (err) { if (!closed) toAdmin('โหลดระบบจดจำใบหน้าไม่ได้ — ถ่ายใหม่ หรือส่งภาพให้แอดมินตรวจ', null); return; }
-          if (closed) return;
-          if (!det) return again('ไม่พบใบหน้าในภาพ — ถ่ายหน้าตรงในที่แสงสว่าง');
-          const desc = Array.from(det.descriptor);
-          if (ref && faceapi.euclideanDistance(desc, ref.descriptor) >= w.faceThreshold) return toAdmin('ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้', desc);
-          finish(desc, false, shot);
+    /* ถ่ายเซลฟีด้วยแอปกล้องของเครื่อง → เทียบใบหน้าจากภาพ (ปุ่มเป็น label เพื่อให้มือถือเปิดกล้องได้เสมอ) */
+    function selfie(msg) {
+      info(msg || `${U.icon('image')}<span>${inside ? `อยู่ในพื้นที่ (ห่าง ${dist} ม.)` : `<b>นอกพื้นที่</b> ห่าง ${dist.toLocaleString()} ม.`} · แตะปุ่มด้านล่างเพื่อเปิดกล้อง ถ่ายหน้าตรง เห็นใบหน้าชัด ไม่ใส่หมวกหรือหน้ากาก</span>`, msg ? 'warn' : inside ? 'good' : 'warn');
+      acts(`<label class="btn btn-block" id="selfieBtn">${U.icon('image')} ${msg ? 'ถ่ายใหม่' : 'ถ่ายรูปใบหน้า'}<input type="file" id="selfieFile" accept="image/*" capture="user" hidden></label>`);
+      U.$('#selfieFile', modalEl).onchange = async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        const again = (t) => selfie(`${U.icon('alert')}<span>${t}</span>`);
+        if (Date.now() - f.lastModified > SELFIE_MAX_AGE) return again('ภาพนี้ไม่ได้เพิ่งถ่าย — กรุณาถ่ายรูปใหม่ตอนนี้');
+        acts('');
+        info(`${U.icon('user')}<span>กำลังตรวจใบหน้า…</span>`);
+        let shot;
+        try { shot = await photoToCanvas(f); } catch (err) { return again(err.message); }
+        if (closed) return;
+        const cam = U.$('#cam', modalEl);
+        cam.classList.add('on'); cam.innerHTML = `<img src="${shot.toDataURL('image/jpeg', 0.7)}" alt="ภาพขณะลงเวลา">`;
+        const toAdmin = (t, desc) => {
+          again(t);
+          U.$('#scanActions', modalEl).insertAdjacentHTML('beforeend', '<button class="btn btn-ghost btn-block" id="manual">ส่งให้แอดมินตรวจ</button>');
+          U.$('#manual', modalEl).onclick = () => finish(ref ? desc : null, true, shot, 'selfie');
         };
-      }
+        let r;
+        try { await loadFace(); r = await detectOne(shot); } catch (err) { if (!closed) toAdmin('โหลดระบบจดจำใบหน้าไม่ได้ — ถ่ายใหม่ หรือส่งภาพให้แอดมินตรวจ', null); return; }
+        if (closed) return;
+        if (!r) return toAdmin('ไม่พบใบหน้าในภาพ — ถ่ายหน้าตรงในที่แสงสว่าง', null);
+        if (!ref) return finish(null, true, shot, 'selfie');
+        const d = faceapi.euclideanDistance(r.desc, ref.descriptor);
+        if (d >= w.faceThreshold) return toAdmin(`ใบหน้าไม่ตรงกับที่ลงทะเบียนไว้ (ความต่าง ${d.toFixed(2)})`, r.desc);
+        finish(r.desc, false, shot, 'selfie');
+      };
+    }
 
-      /* ส่ง descriptor + พิกัด + ภาพ ให้ CORE ตัดสิน (เวลา ระยะห่าง และผลเทียบใบหน้าคำนวณซ้ำที่ server) */
-      function finish(descriptor, manual, shot) {
-        clearInterval(timer);
-        const c = document.createElement('canvas');
-        const src = shot || vid, vw = shot ? shot.width : vid.videoWidth || 640, vh = shot ? shot.height : vid.videoHeight || 480, sc = 320 / vw;
-        c.width = 320; c.height = Math.round(vh * sc);
-        const ctx = c.getContext('2d'); if (!shot) { ctx.translate(c.width, 0); ctx.scale(-1, 1); } ctx.drawImage(src, 0, 0, c.width, c.height);
-        const photo = c.toDataURL('image/jpeg', 0.6);
-        stop(); // ปิดกล้องทันที
-        U.$('#cam', modalEl).classList.remove('on');
-        U.$('#cam', modalEl).innerHTML = `<img src="${photo}" alt="ภาพขณะลงเวลา">`;
-        step('stSave', 'cur');
-        try {
-          const scan = { lat: gps.lat, lng: gps.lng, acc: gps.acc, descriptor: descriptor ? Array.from(descriptor) : null, manual: !!manual, via: shot ? 'selfie' : 'live', photo };
-          const rec = mode === 'in' ? S.checkIn(task.ref, scan) : S.checkOut(task.ref, scan);
-          const res = mode === 'in' ? rec.in : rec.out, face = res.face;
-          step('stFace', face.matched === true ? 'on' : 'warn');
-          step('stSave', 'on');
-          const late = mode === 'in' ? S.lateMinutes(rec) : 0;
-          info(`${U.icon('checkc')}<span><b>${mode === 'in' ? 'ลงเวลาเข้างาน' : 'ลงเวลาออกงาน'} ${T.timeOf(res.ts)} น. สำเร็จ</b>${face.enrolled ? ' · ลงทะเบียนใบหน้าแล้ว' : ''}${late ? ` · มาสาย ${late} นาที` : ''}${mode === 'out' ? ` · รวม ${dur(recMinutes(rec))} ชม.` : ''}${!res.inside ? ' · บันทึกว่านอกพื้นที่' : ''}${face.matched !== true ? ' · รอแอดมินตรวจภาพ' : ''}<br><span class="muted">ปิดกล้องและหยุดใช้ตำแหน่งแล้ว</span></span>`, late || !res.inside || face.matched !== true ? 'warn' : 'good');
-          U.$('#scanActions', modalEl).innerHTML = `<button class="btn btn-block" data-close>เสร็จสิ้น</button>`;
-          done && done();
-        } catch (e) { step('stSave', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); }
-      }
-    };
+    /* ส่ง descriptor + พิกัด + ภาพ ให้ CORE ตัดสิน (เวลา ระยะห่าง และผลเทียบใบหน้าคำนวณซ้ำที่ server) */
+    function finish(descriptor, manual, shot, via) {
+      const photo = toPhoto(shot);
+      stop(); // ปิดกล้องทันที
+      const cam = U.$('#cam', modalEl);
+      cam.classList.remove('on'); cam.innerHTML = `<img src="${photo}" alt="ภาพขณะลงเวลา">`;
+      step('stSave', 'cur');
+      try {
+        const scan = { lat: gps.lat, lng: gps.lng, acc: gps.acc, descriptor: descriptor ? Array.from(descriptor) : null, manual: !!manual, via, photo };
+        const rec = mode === 'in' ? S.checkIn(task.ref, scan) : S.checkOut(task.ref, scan);
+        const res = mode === 'in' ? rec.in : rec.out, face = res.face;
+        step('stFace', face.matched === true ? 'on' : 'warn');
+        step('stSave', 'on');
+        const late = mode === 'in' ? S.lateMinutes(rec) : 0;
+        info(`${U.icon('checkc')}<span><b>${mode === 'in' ? 'ลงเวลาเข้างาน' : 'ลงเวลาออกงาน'} ${T.timeOf(res.ts)} น. สำเร็จ</b>${late ? ` · มาสาย ${late} นาที` : ''}${mode === 'out' ? ` · รวม ${dur(recMinutes(rec))} ชม.` : ''}${!res.inside ? ' · บันทึกว่านอกพื้นที่' : ''}${S.scanState(res) === 'pending' ? ' · รอแอดมินตรวจภาพ' : ''}<br><span class="muted">ปิดกล้องและหยุดใช้ตำแหน่งแล้ว</span></span>`, late || S.scanState(res) === 'pending' ? 'warn' : 'good');
+        acts(`<button class="btn btn-block" data-close>เสร็จสิ้น</button>`);
+        done && done();
+      } catch (e) { step('stSave', 'bad'); info(`${U.icon('alert')}<span>${e.message}</span>`, 'warn'); retryBtn(); }
+    }
     function retryBtn() {
       stop();
-      U.$('#scanActions', modalEl).innerHTML = `<button class="btn btn-block" id="startAgain">ลองอีกครั้ง</button>`;
+      acts(`<button class="btn btn-block" id="startAgain">ลองอีกครั้ง</button>`);
       U.$('#startAgain', modalEl).onclick = () => { close(); scanFlow(task, mode, done); };
     }
   }
@@ -267,24 +424,27 @@
             <div class="flex between"><h3 class="mb-0">${T.thDate(today)}</h3><span class="badge tone-info">${U.icon('clock')}${T.timeOf(Date.now())} น.</span></div>
             ${tasks.length ? tasks.map((t, i) => {
               const r = t.record;
-              return `<div class="task ${r?.out ? 'done' : r ? 'working' : ''}">
+              const missed = S.missedOut(r);
+              return `<div class="task ${r?.out ? 'done' : missed ? 'missed' : r ? 'working' : ''}">
                 <div class="task-head"><span class="pos-ico">${U.icon(t.kind === 'job' ? 'megaphone' : 'home')}</span>
                   <div><b>${U.esc(t.title)}</b><small class="muted">${t.kind === 'job' ? 'งานเพิ่มเติม · ' + U.esc(t.location) : 'เวรประจำวัน'} · ${t.start}–${t.end} น.</small></div></div>
                 <div class="task-times">
                   <div><small>เข้างาน</small><b>${r ? T.timeOf(r.in.ts) : '--:--'}</b>${lateBadge(r)}</div>
-                  <div><small>ออกงาน</small><b>${r?.out ? T.timeOf(r.out.ts) : '--:--'}</b></div>
+                  <div><small>ออกงาน</small><b>${r?.out ? T.timeOf(r.out.ts) : '--:--'}</b>${missed ? '<span class="badge tone-bad">ไม่ได้สแกนออก</span>' : ''}</div>
                   <div><small>รวม</small><b>${r?.out ? dur(recMinutes(r)) : '-'}</b></div>
                 </div>
                 ${r?.out ? `<div class="notice tone-good small">${U.icon('checkc')}ลงเวลาครบแล้ว ขอบคุณที่ตั้งใจทำงานวันนี้</div>`
-                  : `<button class="btn btn-block" data-scan="${i}" data-mode="${r ? 'out' : 'in'}">${U.icon('eye')} ${r ? 'สแกนหน้าออกงาน' : 'สแกนหน้าเข้างาน'}</button>`}
+                  : missed ? `<div class="notice tone-bad small">${U.icon('alert')}<span>เลยเวลาสแกนออก (${T.timeOf(S.outDeadline(r))} น.) ระบบบันทึกว่า <b>ไม่ได้สแกนออก</b> — แจ้งพี่แอดมินเพื่อบันทึกเวลาออกแทน</span></div>`
+                  : `<button class="btn btn-block" data-scan="${i}" data-mode="${r ? 'out' : 'in'}">${U.icon('eye')} ${r ? 'สแกนหน้าออกงาน' : 'สแกนหน้าเข้างาน'}</button>${r ? `<span class="small muted">สแกนออกได้ถึง ${T.timeOf(S.outDeadline(r))} น. หลังจากนั้นจะบันทึกว่าไม่ได้สแกนออก</span>` : ''}`}
               </div>`; }).join('')
             : `<div class="empty">${U.icon('calendar')}<p>วันนี้ไม่มีเวร${next ? `<br><span class="small">เวรถัดไป: ${thShort(next.date)} · ${T.locName(next.location)}</span>` : ''}</p></div>`}
             <p class="small muted mb-0 mt-1">${U.icon('shield')} กล้องและ GPS จะถูกเปิดเฉพาะตอนกดสแกนลงเวลาเท่านั้น</p>
           </div>
           <div class="card status-card">
-            <span class="big-ico ${face ? 'tone-good' : 'tone-neutral'}">${face ? `<img ${U.fsrc(face.photo)} alt="" class="face-thumb">` : U.icon('user')}</span>
-            <div><span class="muted small">ใบหน้าสำหรับลงเวลา</span><h3 class="mb-0">${face ? 'ลงทะเบียนแล้ว' : 'ยังไม่ได้ลงทะเบียน'}</h3>
-            <p class="small muted mb-0">${face ? `ลงทะเบียนเมื่อ ${U.fmtDateTime(face.ts)} หากเปลี่ยนลุคมากจนสแกนไม่ผ่าน แจ้งพี่แอดมินเพื่อรีเซ็ตได้` : 'ระบบจะบันทึกใบหน้าของคุณอัตโนมัติในการสแกนเข้างานครั้งแรก'}</p></div>
+            <span class="big-ico ${face ? 'tone-good' : 'tone-warn'}">${face ? `<img ${U.fsrc(face.photo)} alt="" class="face-thumb">` : U.icon('user')}</span>
+            <div><span class="muted small">ใบหน้าสำหรับลงเวลา</span><h3 class="mb-0">${face ? (S.faceState(u.id) === 'pending' ? 'ลงทะเบียนแล้ว · รอแอดมินยืนยัน' : 'ลงทะเบียนแล้ว') : 'ยังไม่ได้ลงทะเบียน'}</h3>
+            <p class="small muted mb-0">${face ? `ลงทะเบียนเมื่อ ${U.fmtDateTime(face.ts)} หากเปลี่ยนลุคมากจนสแกนไม่ผ่าน แจ้งพี่แอดมินเพื่อรีเซ็ตได้` : 'ต้องลงทะเบียนใบหน้าก่อน ระบบจะใช้เทียบทุกครั้งที่สแกนเข้า–ออกงาน'}</p>
+            ${face ? '' : `<button class="btn btn-sm mt-1" id="enrollBtn">${U.icon('eye')} ลงทะเบียนใบหน้า</button>`}</div>
           </div>
         </div>
         <div class="grid">
@@ -299,7 +459,9 @@
           </div>
         </div>
       </div>`;
-    U.$$('[data-scan]', body).forEach(b => b.onclick = () => scanFlow(tasks[+b.dataset.scan], b.dataset.mode, () => { if (location.hash.startsWith('#/work')) viewWork(['']); }));
+    const refresh = () => { if (location.hash.startsWith('#/work')) viewWork(['']); };
+    U.$$('[data-scan]', body).forEach(b => b.onclick = () => scanFlow(tasks[+b.dataset.scan], b.dataset.mode, refresh));
+    U.$('#enrollBtn', body) && (U.$('#enrollBtn', body).onclick = () => enrollFlow(refresh));
     // วันนี้มีเวรที่ต้องสแกน → โหลดระบบจดจำใบหน้าไว้ก่อนตอนเครื่องว่าง (แค่ดาวน์โหลดไฟล์ ไม่เปิดกล้อง/GPS)
     if (U.$('[data-scan]', body) && !faceReady && !(navigator.connection && navigator.connection.saveData)) {
       (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => loadFace().catch(() => {}), { timeout: 4000 });
@@ -461,7 +623,7 @@
     body.innerHTML = `<div class="table-wrap"><table class="table">
       <thead><tr><th>วันที่</th><th>งาน / สถานที่</th><th>เข้างาน</th><th>ออกงาน</th><th>รวม</th><th>สถานะ</th></tr></thead>
       <tbody>${recs.map(r => `<tr><td>${thShort(r.date)}</td><td>${U.esc(r.kind === 'job' ? r.title : T.locName(r.location))}<span class="sub">${posTh(r.kind === 'job' ? 'job' : r.position)}</span></td>
-        <td>${T.timeOf(r.in.ts)}</td><td>${r.out ? T.timeOf(r.out.ts) : '-'}</td><td>${r.out ? dur(recMinutes(r)) : '-'}</td><td>${lateBadge(r)} ${r.in.inside === false ? '<span class="badge tone-warn">นอกพื้นที่</span>' : ''} ${myReviewBadge(r)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีประวัติ</td></tr>'}</tbody></table></div>`;
+        <td>${T.timeOf(r.in.ts)}</td><td>${r.out ? T.timeOf(r.out.ts) + (r.out.via === 'admin' ? '<span class="sub">แอดมินบันทึกแทน</span>' : '') : S.missedOut(r) ? '<span class="badge tone-bad">ไม่ได้สแกนออก</span>' : '-'}</td><td>${r.out ? dur(recMinutes(r)) : '-'}</td><td>${lateBadge(r)} ${r.in.inside === false || r.out?.inside === false ? '<span class="badge tone-warn">นอกพื้นที่</span>' : ''} ${myReviewBadge(r)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">ยังไม่มีประวัติ</td></tr>'}</tbody></table></div>`;
   }
 
   /* นิสิตเห็นผลตรวจภาพของตัวเอง (ไม่ผ่าน + เหตุผล / รอตรวจ) */
@@ -877,38 +1039,85 @@
     render();
   }
 
-  /* ตั้งจำนวนคนมาตรฐานต่อจุดต่อวัน แยกกะ แยกฝ่าย (ใช้ตอนจัดเวรอัตโนมัติ) */
+  /* =========================================================
+     ตารางจำนวนคนต่อวัน: ฝ่าย → จุด × กะ (ปุ่ม −/+ หรือพิมพ์ได้) พร้อมยอดรวมต่อฝ่าย/ต่อกะ
+     ใช้ทั้งหน้า "ตั้งค่างาน" (ทุกฝ่าย) และปุ่ม "ตั้งจำนวนคน" ในหน้าตารางเวร (ทีละฝ่าย)
+     model = { [shiftId]: { [pos]: { [loc]: n } } }
+     ========================================================= */
+  const clone = (o) => JSON.parse(JSON.stringify(o || {}));
+  const staffModel = () => { const m = {}; S.shiftDefs().forEach(d => { m[d.id] = clone(S.staffingFor(d.id)); }); return m; };
+  const staffValue = (m) => {
+    const strip = (o) => { const r = {}; Object.keys(o || {}).forEach(p => { const x = {}; Object.keys(o[p] || {}).forEach(l => { if (+o[p][l] > 0) x[l] = Math.min(10, +o[p][l]); }); if (Object.keys(x).length) r[p] = x; }); return r; };
+    return { staffing: strip(m.afternoon), staffingMorning: strip(m.morning) };
+  };
+  function staffTable(host, model, { positions, dayOn } = {}) {
+    const defs = S.shiftDefs();
+    const extra = {};   // จุดที่เพิ่งกดเพิ่ม (ยังเป็น 0 ทุกกะ) → ยังแสดงแถวไว้
+    // วันทำงานของกะ: ในหน้าตั้งค่าอ่านจากช่องติ๊กที่กำลังแก้ (dayOn) ไม่งั้นใช้ค่าที่บันทึกไว้
+    const daysOf = (id) => dayOn ? [0, 1, 2, 3, 4, 5, 6].filter(wd => dayOn(id, wd)) : S.shiftDays(id);
+    const get = (sh, pos, loc) => +(((model[sh] || {})[pos] || {})[loc]) || 0;
+    const posTot = (sh, pos) => Object.values((model[sh] || {})[pos] || {}).reduce((a, b) => a + (+b || 0), 0);
+    const locsOf = (pos) => LOCATIONS.filter(l => defs.some(d => get(d.id, pos, l.id)) || (extra[pos] || []).includes(l.id));
+    // ต้องใช้คนสูงสุดต่อวัน (วันที่มีหลายกะ = รวมทุกกะของวันนั้น เพราะ 1 คนทำได้ 1 กะต่อวัน)
+    const maxNeed = (pos) => Math.max(0, ...[0, 1, 2, 3, 4, 5, 6].map(wd => defs.filter(d => daysOf(d.id).includes(wd)).reduce((n, d) => n + posTot(d.id, pos), 0)));
+    const posHead = (p) => { const need = maxNeed(p.id), have = S.staffOf(p.id).length;
+      return `<span class="sx-name">${U.icon(p.icon)}<b>${p.th}</b></span><small class="${need > have ? 'warn-text' : 'muted'}">มีนิสิต ${have} คน${need > have ? ` · ต้องใช้ ${need} คน/วัน ไม่พอ บางช่องจะว่าง` : need ? ` · ใช้สูงสุด ${need} คน/วัน` : ''}</small>`; };
+    const step = (sh, pos, loc) => { const k = `${sh}|${pos}|${loc}`, n = get(sh, pos, loc);
+      return `<span class="sx-step ${n ? 'on' : ''}"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-step="-1" data-k="${k}" aria-label="ลด" ${n ? '' : 'disabled'}>−</button><input class="input" type="number" inputmode="numeric" min="0" max="10" data-k="${k}" value="${n}" aria-label="จำนวนคน"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-step="1" data-k="${k}" aria-label="เพิ่ม">+</button></span>`; };
+    function render() {
+      const list = positions ? POSITIONS.filter(p => positions.includes(p.id)) : POSITIONS;
+      host.innerHTML = `<div class="table-wrap sx-wrap"><table class="table compact sx">
+        <thead><tr><th>ฝ่าย / จุด</th>${defs.map(d => { const dd = daysOf(d.id); return `<th>${SH_TAG(d.id)} ${d.name}<small>${d.start}–${d.end} น.${dd.length < 7 ? ` · ${dd.length ? dd.map(wd => ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][wd]).join(' ') : 'ไม่มีวันทำงาน'}` : ''}</small></th>`; }).join('')}</tr></thead>
+        <tbody>${list.map(p => {
+          const locs = locsOf(p.id), free = LOCATIONS.filter(l => !locs.includes(l));
+          return `<tr class="sx-pos"><td data-ph="${p.id}">${posHead(p)}</td>${defs.map(d => `<td><b data-pt="${d.id}|${p.id}">${posTot(d.id, p.id)}</b> <small>คน</small></td>`).join('')}</tr>
+            ${locs.map(l => `<tr class="sx-loc"><td title="${l.name}"><span class="sx-ln">${U.locIcon(l.id)}${l.short}<button type="button" class="sx-rm" data-rm="${p.id}|${l.id}" aria-label="ลบจุด ${l.short}" title="ลบจุดนี้">${U.icon('x')}</button></span></td>${defs.map(d => `<td>${step(d.id, p.id, l.id)}</td>`).join('')}</tr>`).join('')}
+            ${free.length ? `<tr class="sx-add"><td colspan="${defs.length + 1}"><select class="input" data-add="${p.id}" aria-label="เพิ่มจุดของฝ่าย${p.th}"><option value="">+ เพิ่มจุดปฏิบัติงาน${locs.length ? '' : ' (ยังไม่มี)'}</option>${free.map(l => `<option value="${l.id}">${l.name}</option>`).join('')}</select></td></tr>` : ''}`;
+        }).join('')}</tbody>
+        ${list.length > 1 ? `<tfoot><tr><td>รวมทุกฝ่าย</td>${defs.map(d => `<td><b data-gt="${d.id}">${list.reduce((n, p) => n + posTot(d.id, p.id), 0)}</b> <small>คน/วัน</small></td>`).join('')}</tr></tfoot>` : ''}
+      </table></div>`;
+    }
+    const set = (k, n) => { const [sh, pos, loc] = k.split('|'); const row = ((model[sh] ||= {})[pos] ||= {}); n = Math.max(0, Math.min(10, Math.round(+n || 0))); if (n) row[loc] = n; else delete row[loc]; return n; };
+    // พิมพ์ตัวเลข → อัปเดตยอดรวมโดยไม่วาดใหม่ (ช่องที่กำลังพิมพ์ไม่หลุดโฟกัส)
+    const totals = () => {
+      U.$$('[data-pt]', host).forEach(b => { const [sh, pos] = b.dataset.pt.split('|'); b.textContent = posTot(sh, pos); });
+      U.$$('[data-gt]', host).forEach(b => { b.textContent = (positions || POSITIONS.map(p => p.id)).reduce((n, pos) => n + posTot(b.dataset.gt, pos), 0); });
+      U.$$('[data-ph]', host).forEach(td => { td.innerHTML = posHead(POSITIONS.find(p => p.id === td.dataset.ph)); });
+    };
+    host.addEventListener('click', (e) => {
+      const s = e.target.closest('[data-step]'), r = e.target.closest('[data-rm]');
+      if (s) { set(s.dataset.k, get(...s.dataset.k.split('|')) + +s.dataset.step); render(); }
+      if (r) { const [pos, loc] = r.dataset.rm.split('|'); defs.forEach(d => set(`${d.id}|${pos}|${loc}`, 0)); extra[pos] = (extra[pos] || []).filter(x => x !== loc); render(); }
+    });
+    host.addEventListener('input', (e) => { const i = e.target.closest('input[data-k]'); if (!i) return; set(i.dataset.k, i.value); i.closest('.sx-step').classList.toggle('on', +i.value > 0); totals(); });
+    host.addEventListener('change', (e) => {
+      const a = e.target.closest('[data-add]'); if (a && a.value) { (extra[a.dataset.add] ||= []).push(a.value); render(); }
+      const i = e.target.closest('input[data-k]'); if (i) render();   // พิมพ์เสร็จ → จัดปุ่ม −/+ ให้ตรงค่า
+    });
+    render();
+    return { render };
+  }
+
+  /* ปุ่ม "ตั้งจำนวนคน" ในหน้าตารางเวร: แก้ทีละฝ่าย (จุด × กะ) */
   function staffingDialog(ym, pos, onSaved) {
     const m = U.modal('');
-    const draft = { morning: JSON.parse(JSON.stringify(S.staffingFor('morning'))), afternoon: JSON.parse(JSON.stringify(S.staffingFor('afternoon'))) };
-    let sh = sessionStorage.getItem('staff-shift') === 'morning' ? 'morning' : 'afternoon';
-    const sum = (o) => Object.values(o || {}).reduce((a, b) => a + b, 0);
-    const render = () => {
+    const model = staffModel();
+    const draw = () => {
       const r = S.roster(ym);
-      const rows = draft[sh][pos] || (draft[sh][pos] = {});
-      const total = sum(rows), both = sum(draft.morning[pos]) + sum(draft.afternoon[pos]), have = S.staffOf(pos).length;
-      const def = S.shiftDef(sh);
       U.$('.modal', m).innerHTML = `
         <div class="flex between mb-1"><h3 class="mb-0">ตั้งจำนวนคนต่อวัน</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
-        <p class="small muted">จำนวนมาตรฐานที่ใช้จัดเวรอัตโนมัติทุกวันทำงาน แยกตามกะ — ถ้าเฉพาะบางวันต้องการมาก/น้อยกว่านี้ ให้ปรับในหน้าต่างของวันนั้น</p>
-        <div class="seg mb-2" role="tablist">${S.shiftDefs().map(d => `<button type="button" class="seg-btn ${d.id === sh ? 'active' : ''}" data-sh="${d.id}">${SH_TAG(d.id)} ${d.name} <small>${d.start}–${d.end}</small></button>`).join('')}</div>
-        <nav class="tabs mb-2">${POSITIONS.map(p => `<a href="#" data-spos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span><small class="muted">${sum(draft[sh][p.id])}</small></a>`).join('')}</nav>
-        <div class="st-list">${LOCATIONS.map(l => `<div class="st-row ${rows[l.id] ? 'on' : ''}">
-          <span>${U.locIcon(l.id)}${l.name}</span>
-          <span class="stepper-n"><button class="btn btn-ghost btn-icon btn-sm" data-dec="${l.id}" aria-label="ลด">−</button><b>${rows[l.id] || 0}</b><button class="btn btn-ghost btn-icon btn-sm" data-inc="${l.id}" aria-label="เพิ่ม">+</button></span>
-        </div>`).join('')}</div>
-        <div class="notice ${both > have ? 'tone-warn' : 'tone-neutral'} small mt-2">${U.icon(both > have ? 'alert' : 'users')}<span>ฝ่าย${posTh(pos)} ${def.name}: <b>${total}</b> คน/วัน · รวมทั้ง 2 กะ <b>${both}</b> คน/วัน · มีนิสิต ${have} คน${both > have ? ' — ไม่พอ (1 คนทำได้ 1 กะต่อวัน) บางช่องจะว่าง' : ` · แต่ละคนทำงานเฉลี่ย ~${have ? Math.round(both / have * S.work.workDays.length * 10) / 10 : 0} วัน/สัปดาห์`}</span></div>
+        <p class="small muted">จำนวนคนของแต่ละฝ่าย แยกตามกะ ที่ใช้จัดเวรอัตโนมัติทุกวันทำงาน (ตั้งทุกฝ่ายพร้อมกันได้ที่ <a href="#/admin/worksettings">ตั้งค่างาน</a>) — ถ้าเฉพาะบางวันต้องการมาก/น้อยกว่านี้ ให้ปรับในหน้าต่างของวันนั้น</p>
+        <nav class="tabs mb-2">${POSITIONS.map(p => `<a href="#" data-spos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span></a>`).join('')}</nav>
+        <div id="sxHost"></div>
         <div class="form-actions mt-2" style="border:0;padding-top:8px">
           <button class="btn btn-ghost" data-close>ยกเลิก</button>
           <div class="right">${r && r.status === 'draft' ? `<button class="btn btn-soft" id="stSaveGen">บันทึก + จัดเวร${T.thMonth(ym)}ใหม่</button>` : ''}<button class="btn" id="stSave">บันทึก</button></div>
         </div>`;
-      U.$$('[data-sh]', m).forEach(b => b.onclick = () => { sh = b.dataset.sh; sessionStorage.setItem('staff-shift', sh); render(); });
-      U.$$('[data-spos]', m).forEach(a => a.onclick = (e) => { e.preventDefault(); pos = a.dataset.spos; render(); });
-      U.$$('[data-inc]', m).forEach(b => b.onclick = () => { rows[b.dataset.inc] = Math.min(10, (rows[b.dataset.inc] || 0) + 1); render(); });
-      U.$$('[data-dec]', m).forEach(b => b.onclick = () => { const k = b.dataset.dec; rows[k] = Math.max(0, (rows[k] || 0) - 1); if (!rows[k]) delete rows[k]; render(); });
+      staffTable(U.$('#sxHost', m), model, { positions: [pos] });
+      U.$$('[data-spos]', m).forEach(a => a.onclick = (e) => { e.preventDefault(); pos = a.dataset.spos; draw(); });
       const save = (regen) => {
         try {
-          S.saveWorkSettings({ staffing: draft.afternoon, staffingMorning: draft.morning });
+          S.saveWorkSettings(staffValue(model));
           if (regen) S.generateRoster(ym);
           m.remove(); U.toast(regen ? 'บันทึกและจัดเวรใหม่แล้ว' : 'บันทึกจำนวนคนแล้ว — มีผลกับการจัดเวรครั้งถัดไป'); onSaved();
         } catch (e) { U.toast(e.message, true); }
@@ -916,7 +1125,7 @@
       U.$('#stSave', m).onclick = () => save(false);
       U.$('#stSaveGen', m) && (U.$('#stSaveGen', m).onclick = () => { if (confirm('จัดเวรเดือนนี้ใหม่ทั้งหมด? การแก้ไขด้วยมือจะหายไป')) save(true); });
     };
-    render();
+    draw();
   }
 
   /* ---------- แอดมิน: งานเพิ่มเติม ---------- */
@@ -966,9 +1175,12 @@
     const recs = attF.st ? inRange.filter(r => scans.some(q => q.rec === r && q.st === attF.st)) : inRange;
     const late = inRange.filter(r => S.lateMinutes(r)).length, outside = inRange.filter(r => r.in.inside === false || r.out?.inside === false).length;
     const checked = scans.filter(q => q.x.review).length, rejected = scans.filter(q => q.st === 'rejected').length;
+    const missed = inRange.filter(r => S.missedOut(r)).length;
+    const faceWait = S.apps().filter(a => a.status === 'passed' && S.faceState(a.userId) === 'pending').length;
     main.innerHTML = `
       <div class="admin-head"><div><h2>ลงเวลาปฏิบัติงาน</h2><span class="muted small">บันทึกจากการสแกนใบหน้า + GPS ของนิสิตช่วยงาน</span></div>
         <div class="flex"><button class="btn ${pend.length ? '' : 'btn-ghost'}" id="revBtn" ${pend.length ? '' : 'disabled'}>${U.icon('eye')} ตรวจภาพที่ค้าง (${pend.length})</button><button class="btn btn-soft" id="sampleBtn" ${auto.length ? '' : 'disabled'}>${U.icon('shield')} สุ่มตรวจ</button><button class="btn btn-ghost" id="xlsxBtn">${U.icon('download')} ส่งออกใบลงเวลา (Excel)</button></div></div>
+      ${faceWait ? `<div class="notice tone-warn small mb-2">${U.icon('user')}<span>มีใบหน้าที่ลงทะเบียนใหม่รอยืนยัน ${faceWait} คน — <a href="#/admin/worksettings">ตรวจที่ ตั้งค่างาน → ใบหน้าที่ลงทะเบียน</a></span></div>` : ''}
       <div class="toolbar">
         <label class="field-inline">ตั้งแต่<input class="input" type="date" id="af" value="${attF.from}"></label>
         <label class="field-inline">ถึง<input class="input" type="date" id="at" value="${attF.to}"></label>
@@ -980,6 +1192,7 @@
         <div class="kpi"><div class="label">${U.icon('clock')}มาสาย</div><div class="value">${late}</div><div class="delta">หลังเวลาเข้ากะ (${S.shiftDefs().map(d => d.late).join(' / ')} น.)</div></div>
         <div class="kpi"><div class="label">${U.icon('globe')}นอกพื้นที่</div><div class="value">${outside}</div><div class="delta">รัศมี ${S.work.geo.radius} ม.</div></div>
         <div class="kpi"><div class="label">${U.icon('eye')}รอตรวจภาพ</div><div class="value">${pend.length}</div><div class="delta">ใบหน้าไม่ตรง/ส่งภาพเอง/ลงทะเบียนใหม่</div></div>
+        <div class="kpi"><div class="label">${U.icon('logout')}ไม่ได้สแกนออก</div><div class="value">${missed}</div><div class="delta">เลย ${S.work.outDeadline || '21:00'} น. ยังไม่สแกนออก</div></div>
         <div class="kpi"><div class="label">${U.icon('shield')}ตรวจแล้ว</div><div class="value">${checked}<small> / ${scans.length}</small></div><div class="delta">${rejected ? `ไม่ผ่าน ${rejected} ครั้ง` : 'ไม่มีรายการไม่ผ่าน'}</div></div>
       </div>
       <div class="table-wrap"><table class="table">
@@ -988,7 +1201,7 @@
           <td>${thShort(r.date)}</td>
           <td><b>${U.esc(fullName(r.userId))}</b><span class="sub">${posTh(r.kind === 'job' ? 'job' : r.position)}</span></td>
           <td>${U.esc(r.kind === 'job' ? r.title : T.locName(r.location))}</td>
-          <td>${scanCell(r.in, r)}</td><td>${r.out ? scanCell(r.out, null, 'out', r) : '<span class="muted">ยังไม่ออก</span>'}</td>
+          <td>${scanCell(r.in, r)}</td><td>${r.out ? scanCell(r.out, null, 'out', r) : S.missedOut(r) ? `<span class="badge tone-bad">ไม่ได้สแกนออก</span><button class="btn btn-ghost btn-sm mt-1" data-fixout="${r.id}">${U.icon('clock')} บันทึกเวลาออก</button>` : '<span class="muted">ยังไม่ออก</span>'}</td>
           <td>${r.out ? dur(recMinutes(r)) : '-'}</td>
           <td>${reviewBadges(r)}</td>
         </tr>`).join('') || '<tr><td colspan="7" class="muted">ไม่มีข้อมูลในช่วงนี้</td></tr>'}</tbody></table></div>`;
@@ -996,6 +1209,8 @@
     ['#af', '#at', '#ap', '#ast'].forEach(s => U.$(s).onchange = reload);
     const again = () => adminAttendance(main);
     main.querySelector('tbody').onclick = (e) => {
+      const fx = e.target.closest('[data-fixout]');
+      if (fx) return fixOutDialog(S.attendance().find(r => r.id === fx.dataset.fixout), again);
       const p = e.target.closest('[data-rev]'); if (!p) return;
       const q = scans.find(q => q.rec.id === p.dataset.rev && q.part === p.dataset.part); if (q) reviewQueue([q], again, 'ภาพขณะลงเวลา');
     };
@@ -1007,7 +1222,19 @@
     };
     U.$('#xlsxBtn').onclick = () => exportDialog();
   }
-  const scanCell = (x, rec, part = 'in', r = rec) => `<span class="scan-cell">${x.photo ? `<img ${U.fsrc(x.photo)} data-rev="${r.id}" data-part="${part}" alt="" title="ดูและตรวจภาพ">` : `<span class="ph-mini">${U.icon('user')}</span>`}<span><b>${T.timeOf(x.ts)}</b>${rec ? lateBadge(rec) : ''}<small class="${x.inside === false ? 'warn-text' : 'muted'}">${x.inside === false ? 'นอกพื้นที่ ' : ''}${x.dist != null ? x.dist.toLocaleString() + ' ม.' : ''}</small></span></span>`;
+  /* แอดมินบันทึกเวลาออกแทน (นิสิตลืมสแกนออก/สแกนไม่ได้) */
+  function fixOutDialog(rec, onDone) {
+    if (!rec) return;
+    const def = S.shiftDef(rec.shift || 'afternoon').end;
+    const job = rec.kind === 'job' && S.jobs().find(j => j.id === rec.ref);
+    const m = U.modal(`<div class="flex between mb-2"><h3 class="mb-0">บันทึกเวลาออกงานแทน</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
+      <p class="mb-2"><b>${U.esc(fullName(rec.userId))}</b> · ${thShort(rec.date)}<span class="sub">${U.esc(rec.kind === 'job' ? rec.title : T.locName(rec.location))} · เข้างาน ${T.timeOf(rec.in.ts)} น.</span></p>
+      <form id="fxForm"><div class="field"><label for="fxT">เวลาออกงานจริง</label><input class="input" type="time" id="fxT" required value="${job ? job.end : def}"></div>
+        <div class="field"><label for="fxN">หมายเหตุ</label><input class="input" id="fxN" maxlength="200" placeholder="เช่น ลืมสแกนออก ยืนยันกับหัวหน้าจุดแล้ว"></div>
+        <button class="btn btn-block">${U.icon('check')} บันทึก และแจ้งนิสิต</button></form>`);
+    U.$('#fxForm', m).onsubmit = (e) => { e.preventDefault(); try { S.fixCheckOut(rec.id, U.$('#fxT', m).value, U.$('#fxN', m).value); m.remove(); U.toast('บันทึกเวลาออกแล้ว'); onDone(); } catch (err) { U.toast(err.message, true); } };
+  }
+  const scanCell = (x, rec, part = 'in', r = rec) => `<span class="scan-cell">${x.photo ? `<img ${U.fsrc(x.photo)} data-rev="${r.id}" data-part="${part}" alt="" title="ดูและตรวจภาพ">` : `<span class="ph-mini">${U.icon('user')}</span>`}<span><b>${T.timeOf(x.ts)}</b>${rec ? lateBadge(rec) : ''}<small class="${x.inside === false ? 'warn-text' : 'muted'}">${x.via === 'admin' ? 'แอดมินบันทึกแทน' : ''}${x.inside === false ? 'นอกพื้นที่ ' : ''}${x.dist != null ? x.dist.toLocaleString() + ' ม.' : ''}</small></span></span>`;
 
   const ST_BADGE = { pending: '<span class="badge tone-warn">รอตรวจ</span>', rejected: '<span class="badge tone-bad">ไม่ผ่าน</span>', approved: '<span class="badge tone-good">ตรวจแล้ว ✓</span>', auto: '<span class="badge tone-good">ผ่าน</span>' };
   function reviewBadges(r) {
@@ -1030,7 +1257,7 @@
         el.innerHTML = `<div class="empty">${U.icon('checkc')}<p><b>ตรวจครบ ${list.length} ภาพแล้ว</b></p><button class="btn" data-close>ปิด</button></div>`; return;
       }
       const { rec, part } = list[i], x = rec[part], ref = S.faceRef(rec.userId), st = S.scanState(x);
-      const why = x.face?.enrolled ? 'ลงทะเบียนใบหน้าครั้งแรก — ตรวจว่าเป็นเจ้าของบัญชีจริง' : x.face?.matched === false ? `ใบหน้าไม่ตรงกับที่ลงทะเบียน (ความต่าง ${x.face.distance})` : x.face?.matched == null ? 'นิสิตส่งภาพให้แอดมินตรวจเอง' : `ระบบตรวจผ่าน (ความต่าง ${x.face.distance ?? '-'})`;
+      const why = (x.inside === false ? `สแกนนอกพื้นที่ (ห่าง ${(x.dist ?? '-').toLocaleString()} ม.) · ` : '') + (x.face?.enrolled ? 'ลงทะเบียนใบหน้าครั้งแรก — ตรวจว่าเป็นเจ้าของบัญชีจริง' : x.face?.matched === false ? `ใบหน้าไม่ตรงกับที่ลงทะเบียน (ความต่าง ${x.face.distance})` : x.face?.matched == null ? 'นิสิตส่งภาพให้แอดมินตรวจเอง' : `ระบบตรวจผ่าน (ความต่าง ${x.face.distance ?? '-'})`);
       el.innerHTML = `<div class="flex between mb-2"><div><b>${U.esc(heading)}</b> <span class="muted small">${list.length > 1 ? `ภาพที่ ${i + 1} / ${list.length}` : ''}</span></div><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
         <p class="mb-2"><b>${U.esc(fullName(rec.userId))}</b> · ${part === 'in' ? 'เข้างาน' : 'ออกงาน'} ${thShort(rec.date)} ${T.timeOf(x.ts)} น.<span class="sub">${U.esc(rec.kind === 'job' ? rec.title : T.locName(rec.location))} · ${x.inside === false ? '<span class="warn-text">นอกพื้นที่ ' + (x.dist ?? '-').toLocaleString() + ' ม.</span>' : 'ในพื้นที่ ' + (x.dist ?? '-') + ' ม.'} · ${x.via === 'selfie' ? 'ถ่ายเซลฟี' : x.via === 'live' ? 'กล้องสด' : 'ไม่ระบุวิธี'}</span></p>
         <div class="rev-pair">
@@ -1141,7 +1368,7 @@
             const absent = p && !rec && d < today;
             r.values = [i + 1, p ? fullName(p.userId) + (pos === 'job' && rec ? ` (${rec.title})` : p.sh ? ` (${p.sh})` : '') : '',
               rec ? xlScan(rec.in) : '', rec ? T.timeOf(rec.in.ts) : (absent ? 'ขาดงาน' : ''),
-              rec?.out ? xlScan(rec.out) : '', rec?.out ? T.timeOf(rec.out.ts) : '',
+              rec?.out ? xlScan(rec.out) : S.missedOut(rec) ? 'ไม่ได้สแกนออก' : '', rec?.out ? T.timeOf(rec.out.ts) : '',
               rec?.out ? dur(recMinutes(rec)) : '', null];
             r.height = 20;
             for (let c = 1; c <= 8; c++) {
@@ -1155,6 +1382,8 @@
             });
             if (late) { r.getCell(4).font = font({ color: { argb: 'FFC00000' }, bold: true }); r.getCell(4).note = `มาสาย ${late} นาที`; }
             if (absent) r.getCell(4).font = font({ color: { argb: 'FFC00000' } });
+            if (S.missedOut(rec)) r.getCell(5).font = font({ size: 11, color: { argb: 'FFC00000' } });
+            if (rec?.out?.via === 'admin') r.getCell(6).note = 'แอดมินบันทึกแทน' + (rec.out.review?.note ? ': ' + rec.out.review.note : '');
             if (rec && (rec.in.inside === false)) r.getCell(4).note = (r.getCell(4).note ? r.getCell(4).note + ' / ' : '') + `นอกพื้นที่ ${rec.in.dist} ม.`;
             row++;
           }
@@ -1298,33 +1527,39 @@
           <div class="form-grid">
             <div class="field"><label for="ws4">ส่งแจ้งเตือนเวรประจำวัน</label><input class="input" type="time" id="ws4" name="reminderTime" value="${w.reminderTime}"></div>
           </div>
-          ${w.shifts.map(d => `<h3 class="mt-2">${SH_TAG(d.id)} จำนวนคนต่อจุดต่อวัน — ${d.name}</h3>
-          <div class="table-wrap" style="border:0"><table class="table compact"><thead><tr><th>ฝ่าย</th>${LOCATIONS.map(l => `<th>${l.short}</th>`).join('')}</tr></thead>
-          <tbody>${POSITIONS.map(p => `<tr><td>${p.th}</td>${LOCATIONS.map(l => `<td><input class="input staff-n" type="number" min="0" max="10" name="st-${d.id}-${p.id}-${l.id}" value="${(S.staffingFor(d.id)[p.id] || {})[l.id] || 0}" aria-label="${d.name} ${p.th} ${l.short}"></td>`).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}
         </div>
         <div class="card span-6">
           <h3>พื้นที่ลงเวลา (GPS)</h3>
           ${window.GeoPick.html(w)}
           <div class="checks mb-2" style="grid-template-columns:1fr"><label><input type="checkbox" name="allowOutside" ${w.allowOutside ? 'checked' : ''}> อนุญาตลงเวลานอกพื้นที่ (บันทึกว่า “นอกพื้นที่”) — ปิดเมื่อใช้งานจริง</label></div>
+          <div class="field"><label for="od">ปิดสแกนออกงานเวลา</label><input class="input" type="time" id="od" name="outDeadline" value="${w.outDeadline || '21:00'}" required><span class="hint">หลังเวลานี้ ใครยังไม่สแกนออก ระบบบันทึกว่า “ไม่ได้สแกนออก” (แอดมินบันทึกเวลาออกแทนได้ที่หน้าลงเวลาปฏิบัติงาน)</span></div>
           <h3>การยืนยันใบหน้า</h3>
           <div class="field"><label for="ft">ความเข้มงวด (ค่าความต่างสูงสุด)</label><input class="input" type="number" step="0.05" min="0.3" max="0.7" id="ft" name="faceThreshold" value="${w.faceThreshold}"><span class="hint">น้อย = เข้มงวด (แนะนำ 0.45–0.55)</span></div>
           <h3>ใบลงเวลา (Excel)</h3>
           <div class="field"><label for="sg">ตำแหน่งผู้ตรวจ</label><input class="input" id="sg" name="signerTitle" value="${U.esc(w.signerTitle)}"></div>
         </div>
+        <div class="card span-12"><div class="flex between mb-1"><h3 class="mb-0">จำนวนคนต่อวัน แยกฝ่าย แยกกะ</h3><span class="small muted">ใช้ตอนจัดเวรอัตโนมัติ · 1 คนทำได้ 1 กะต่อวัน</span></div>
+          <p class="small muted">กด + / − หรือพิมพ์จำนวนคนของแต่ละจุดในแต่ละกะ · เพิ่มจุดให้ฝ่ายได้ที่ “+ เพิ่มจุดปฏิบัติงาน” · กะไหนทำงานวันไหน ตั้งที่ตาราง “กะทำงาน” ด้านบน (เช่น วันอาทิตย์มีแต่กะเช้า)</p>
+          <div id="stTable"></div></div>
         <div class="span-12"><button class="btn">บันทึกการตั้งค่า</button></div>
       </form>
       <div class="card mt-3"><h3>ใบหน้าที่ลงทะเบียน</h3>
+        <p class="small muted">นิสิตลงทะเบียนใบหน้าเองที่หน้าโปรไฟล์ (ระบบเด้งเตือนหลังเข้าระบบ) · ตรวจว่าเป็นเจ้าของบัญชีจริงแล้วกด <b>ยืนยัน</b> · <b>รีเซ็ต</b> = ลบใบหน้าเดิมให้นิสิตลงทะเบียนใหม่ · ลงทะเบียนแล้ว ${staff.filter(a => S.faceRef(a.userId)).length} / ${staff.length} คน</p>
         <div class="table-wrap" style="border:0"><table class="table compact"><thead><tr><th>นิสิต</th><th>ฝ่าย</th><th>สถานะ</th><th></th></tr></thead>
-        <tbody>${staff.map(a => { const f = S.faceRef(a.userId); return `<tr><td>${U.esc(a.profile.fullName)}</td><td>${posTh(a.resultPosition || a.profile.position1)}</td><td>${f ? `<span class="scan-cell"><img ${U.fsrc(f.photo)} alt="">ลงทะเบียน ${U.fmtDateTime(f.ts)}</span>` : '<span class="muted">ยังไม่ลงทะเบียน (ลงอัตโนมัติตอนสแกนครั้งแรก)</span>'}</td><td>${f ? `<button class="btn btn-ghost btn-sm" data-reset="${a.userId}">รีเซ็ต</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
+        <tbody>${staff.map(a => { const f = S.faceRef(a.userId); return `<tr><td>${U.esc(a.profile.fullName)}</td><td>${posTh(a.resultPosition || a.profile.position1)}</td><td>${f ? `<span class="scan-cell"><img ${U.fsrc(f.photo)} alt="" data-face="${a.userId}" title="ดูภาพ">ลงทะเบียน ${U.fmtDateTime(f.ts)}</span> ${S.faceState(a.userId) === 'pending' ? '<span class="badge tone-warn">รอยืนยัน</span>' : '<span class="badge tone-good">ยืนยันแล้ว</span>'}` : '<span class="badge tone-neutral">ยังไม่ลงทะเบียน</span>'}</td><td class="nowrap">${f && S.faceState(a.userId) === 'pending' ? `<button class="btn btn-sm" data-faceok="${a.userId}">ยืนยัน</button> ` : ''}${f ? `<button class="btn btn-ghost btn-sm" data-reset="${a.userId}">รีเซ็ต</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>
       </div>`;
     window.GeoPick.bind(U.$('#wsForm'), getPosition);
+    const stModel = staffModel(), wsF = U.$('#wsForm');
+    const stTable = staffTable(U.$('#stTable'), stModel, { dayOn: (id, wd) => !!wsF.querySelector(`input[name="shd-${id}"][value="${wd}"]`)?.checked });
+    wsF.addEventListener('change', (e) => { if (e.target.name && e.target.name.startsWith('shd-')) stTable.render(); });   // ติ๊กวันทำงานของกะ → หัวตาราง/ยอดสูงสุดต่อวันเปลี่ยนตาม
     main.querySelector('tbody').closest('.card') && main.addEventListener('click', (e) => {
-      const r = e.target.closest('[data-reset]');
-      if (r && confirm('รีเซ็ตใบหน้า? นิสิตจะลงทะเบียนใหม่ในการสแกนครั้งถัดไป')) { S.resetFace(r.dataset.reset); adminWorkSettings(main); }
+      const r = e.target.closest('[data-reset]'), ok = e.target.closest('[data-faceok]'), ph = e.target.closest('[data-face]');
+      if (r && confirm('รีเซ็ตใบหน้า? นิสิตต้องลงทะเบียนใบหน้าใหม่ที่หน้าโปรไฟล์ก่อนสแกนครั้งถัดไป')) { S.resetFace(r.dataset.reset); adminWorkSettings(main); }
+      if (ok) { try { S.reviewFace(ok.dataset.faceok, true); U.toast('ยืนยันใบหน้าแล้ว'); adminWorkSettings(main); } catch (err) { U.toast(err.message, true); } }
+      if (ph) { const f = S.faceRef(ph.dataset.face); U.modal(`<div class="flex between mb-2"><b>${U.esc(fullName(ph.dataset.face))}</b><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div><img ${U.fsrc(f.photo)} alt="" style="width:100%;border-radius:12px"><p class="small muted mt-1 mb-0">ลงทะเบียน ${U.fmtDateTime(f.ts)}</p>`); }
     });
     U.$('#wsForm').onsubmit = (e) => {
       e.preventDefault(); const f = e.target;
-      const staffOf = (sh) => { const o = {}; POSITIONS.forEach(p => { o[p.id] = {}; LOCATIONS.forEach(l => { const n = +f[`st-${sh}-${p.id}-${l.id}`].value; if (n > 0) o[p.id][l.id] = Math.min(10, n); }); }); return o; };
       const shifts = S.shiftDefs().map(d => ({ id: d.id, name: d.name, start: f[`sh-${d.id}-start`].value, end: f[`sh-${d.id}-end`].value, late: f[`sh-${d.id}-late`].value, days: U.$$(`input[name="shd-${d.id}"]:checked`, f).map(i => +i.value) }));
       if (!shifts.some(d => d.days.length)) return U.toast('กรุณาเลือกวันทำงานอย่างน้อย 1 วัน', true);
       const bad = shifts.find(d => !d.start || !d.end || d.end <= d.start || !d.late);
@@ -1333,8 +1568,8 @@
       if (!isFinite(lat) || !isFinite(lng)) return U.toast('พิกัดไม่ถูกต้อง', true);
       S.saveWorkSettings({
         shifts,
-        reminderTime: f.reminderTime.value, staffing: staffOf('afternoon'), staffingMorning: staffOf('morning'), geo: { lat, lng, radius: +f.radius.value },
-        allowOutside: f.allowOutside.checked, faceThreshold: +f.faceThreshold.value, signerTitle: f.signerTitle.value.trim()
+        reminderTime: f.reminderTime.value, ...staffValue(stModel), geo: { lat, lng, radius: +f.radius.value },
+        allowOutside: f.allowOutside.checked, faceThreshold: +f.faceThreshold.value, outDeadline: f.outDeadline.value || '21:00', signerTitle: f.signerTitle.value.trim()
       });
       U.toast('บันทึกการตั้งค่าแล้ว — ตารางเวรที่สร้างใหม่จะใช้ค่านี้');
     };

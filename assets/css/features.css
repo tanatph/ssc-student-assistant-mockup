@@ -176,6 +176,15 @@
 .task { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-top: 14px; display: grid; gap: 12px; transition: border-color .3s; }
 .task.working { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-50); }
 .task.done { border-color: #BFE3D3; background: #FAFDFB; }
+.task.missed { border-color: var(--red-100); background: #FFFAFA; }
+.task-times .badge { display: inline-flex; margin-top: 2px; font-size: 11px; }
+.face-prompt { text-align: center; }
+.face-prompt .big-ico { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; margin: 4px auto 10px; }
+.face-prompt .big-ico .icon { width: 28px; height: 28px; }
+.face-prompt .notice { text-align: left; }
+.face-prompt .flex { justify-content: center; }
+.scan #scanActions .btn:not(.btn-block) { flex: 1; }
+.nowrap { white-space: nowrap; }
 .task-head { display: flex; gap: 12px; align-items: center; }
 .task-head .pos-ico { width: 44px; height: 44px; border-radius: 12px; }
 .task-head b { display: block; }
@@ -968,3 +977,42 @@ details.card summary { cursor: pointer; }
 .geo-nums { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 640px) { .geo-map { height: 240px; } .geo-nums { grid-template-columns: 1fr 1fr; } .geo-nums .field:last-child { grid-column: 1 / -1; } }
 @media (prefers-reduced-motion: reduce) { .geo-map.pulse { animation: none; } .geo-ring { transition: none; } }
+
+/* ตารางจำนวนคนต่อวัน: ฝ่าย → จุด × กะ */
+.sx-wrap { border: 0; }
+.sx th { text-align: center; vertical-align: bottom; white-space: normal; }
+.sx td { white-space: normal; }
+.sx th:first-child { text-align: left; }
+.sx th small { display: block; font-weight: 400; color: var(--ink-2); font-size: 12px; }
+.sx td { text-align: center; vertical-align: middle; }
+.sx td:first-child { text-align: left; }
+.sx .sx-pos td { background: var(--bg); border-top: 10px solid var(--surface); padding-top: 10px; padding-bottom: 10px; }
+.sx .sx-pos td:first-child { border-radius: 10px 0 0 10px; }
+.sx .sx-pos td:last-child { border-radius: 0 10px 10px 0; }
+.sx .sx-pos b { font-size: 16px; }
+.sx-name { display: inline-flex; align-items: center; gap: 6px; }
+.sx-name .icon { width: 18px; height: 18px; color: var(--red); }
+.sx .sx-pos small { display: block; font-size: 12px; }
+.sx .sx-loc td:first-child { padding-left: 22px; white-space: nowrap; }
+.sx-step { display: inline-flex; align-items: center; gap: 2px; opacity: .55; }
+.sx-step.on { opacity: 1; }
+.sx-step .input { width: 48px; min-height: 34px; padding: 4px; text-align: center; font-weight: 600; -moz-appearance: textfield; }
+.sx-step .input::-webkit-inner-spin-button, .sx-step .input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.sx-step .btn { font-size: 18px; line-height: 1; }
+.sx .sx-add td { border-bottom: 0; padding-top: 4px; padding-left: 22px; }
+.sx .sx-add .input { width: auto; min-height: 34px; padding: 4px 10px; font-size: 13px; color: var(--ink-2); }
+.sx-ln { display: inline-flex; align-items: center; gap: 2px; }
+.sx-rm { border: 0; background: none; color: var(--ink-2); cursor: pointer; padding: 4px; margin-left: 4px; border-radius: 6px; display: inline-grid; place-items: center; opacity: .6; }
+.sx-rm:hover { background: var(--red-50); color: var(--red); opacity: 1; }
+.sx-rm .icon { width: 14px; height: 14px; }
+.sx tfoot td { border-top: 2px solid var(--line); font-weight: 600; padding-top: 12px; }
+.sx tfoot b { font-size: 17px; }
+@media (max-width: 640px) {
+  .sx-step .btn { width: 26px; height: 28px; min-height: 28px; padding: 0; }
+  .sx .sx-pos small { max-width: 130px; }
+  .sx-step .input { width: 34px; font-size: 15px; }
+  .sx-step { gap: 0; }
+  .sx-wrap { margin: 0 -8px; }
+  .sx .sx-loc td:first-child { padding-left: 8px; white-space: normal; }
+  .sx th, .sx td { padding-left: 4px; padding-right: 4px; }
+}
