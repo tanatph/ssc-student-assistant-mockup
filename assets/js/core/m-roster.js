@@ -104,7 +104,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
       st.shifts = WORK_DEFAULTS.shifts.map(x => Object.assign({}, x, (st.shifts || []).find(y => y && y.id === x.id)));
       st.staffingMorning ||= {};
       w.roster ||= {}; w.jobs ||= []; w.attendance ||= []; w.notifications ||= []; w.outbox ||= [];
-      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= []; w.holidays ||= {}; w.incidents ||= [];
+      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= []; w.holidays ||= {}; w.incidents ||= []; w.sci ||= {}; w.sciRoster ||= {};
       w.cert = Object.assign({ directorName: '', directorTitle: 'ผู้อำนวยการศูนย์กีฬาสิรินธร', signature: null, autoIssue: false }, w.cert);
     },
     get work() { return W().settings; },

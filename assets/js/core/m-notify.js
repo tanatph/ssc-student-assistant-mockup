@@ -89,6 +89,7 @@ defineCoreModule(['readNotifications', 'runDailyReminders'], function (S, ctx, a
           link: '#/work', button: 'เปิดหน้าลงเวลา (สแกนหน้า)' });
         n++;
       }));
+      n += S._sciRemind(today, now);   // เวรพี่ ๆ นักวิทย์
       // ล้างประวัติการแจ้งเก่ากว่า 14 วัน ไม่ให้ข้อมูลโตไม่สิ้นสุด
       const cutoff = U.dateKey(now - 14 * 864e5);
       Object.keys(w.reminded).forEach(k => { if (k.slice(0, 10) < cutoff) delete w.reminded[k]; });

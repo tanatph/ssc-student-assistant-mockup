@@ -2,7 +2,7 @@
    ลงทะเบียนได้เฉพาะอีเมล @g.swu.ac.th → สถานะ "รออนุมัติ" (role: officer_pending) → แอดมินอนุมัติ → role: admin
    นิสิตก็มีอีเมล @g.swu.ac.th จึงต้องให้แอดมินอนุมัติก่อนเข้าระบบหลังบ้านทุกครั้ง
    ระงับบัญชี = role: officer_disabled (เข้าสู่ระบบไม่ได้ แต่ประวัติยังอยู่) */
-defineCoreModule(['approveOfficer', 'rejectOfficer', 'setOfficerActive', 'saveMyPrefs', 'updateMyProfile'], function (S, ctx, api) {
+defineCoreModule(['approveOfficer', 'rejectOfficer', 'setOfficerActive', 'setOfficerTitle', 'saveMyPrefs', 'updateMyProfile'], function (S, ctx, api) {
   const need = CoreUtil.need;
   const db = () => ctx.db();
   const me = () => ctx.user();
@@ -12,7 +12,7 @@ defineCoreModule(['approveOfficer', 'rejectOfficer', 'setOfficerActive', 'saveMy
 
   api({
     OFFICER_DOMAIN: 'g.swu.ac.th',
-    OFFICER_TITLES: ['ผู้อำนวยการศูนย์กีฬาสิรินธร', 'รองผู้อำนวยการ', 'หัวหน้างาน', 'นักวิชาการศึกษา', 'นักวิชาการพัสดุ', 'เจ้าหน้าที่บริหารงานทั่วไป', 'ผู้ปฏิบัติงานบริหาร', 'เจ้าหน้าที่ศูนย์ออกกำลังกาย', 'เจ้าหน้าที่สระว่ายน้ำ'],
+    OFFICER_TITLES: ['ผู้อำนวยการศูนย์กีฬาสิรินธร', 'รองผู้อำนวยการ', 'หัวหน้างาน', 'นักวิชาการศึกษา', 'นักวิทยาศาสตร์การกีฬา', 'นักวิชาการพัสดุ', 'เจ้าหน้าที่บริหารงานทั่วไป', 'ผู้ปฏิบัติงานบริหาร', 'เจ้าหน้าที่ศูนย์ออกกำลังกาย', 'เจ้าหน้าที่สระว่ายน้ำ'],
     officers: () => db().users.filter(u => OFFICER_ROLES.includes(u.role)).sort((a, b) => (a.role === 'officer_pending' ? 0 : 1) - (b.role === 'officer_pending' ? 0 : 1) || b.createdAt - a.createdAt),
     /* ตรวจข้อมูลและสร้างบัญชีรออนุมัติ — backend ส่งรหัสผ่านที่แฮชแล้วมา (passwordHash) */
     _newOfficer(d) {
@@ -54,6 +54,13 @@ defineCoreModule(['approveOfficer', 'rejectOfficer', 'setOfficerActive', 'saveMy
       need(u.role !== 'officer_pending', 'บัญชีนี้ยังรออนุมัติ');
       if (!active) need(db().users.filter(x => x.role === 'admin').length > 1, 'ต้องมีเจ้าหน้าที่ที่ใช้งานได้อย่างน้อย 1 คน');
       u.role = active ? 'admin' : 'officer_disabled';
+    },
+    /* แก้ตำแหน่งเจ้าหน้าที่ (เช่น ตอนลงทะเบียนกรอกไม่ตรง หรือเปลี่ยนตำแหน่ง) */
+    setOfficerTitle(id, title) {
+      needAdmin();
+      const u = find(id), t = String(title || '').trim().replace(/\s+/g, ' ').slice(0, 100);
+      need(t, 'กรุณากรอกตำแหน่ง');
+      u.title = t;
     },
     /* การตั้งค่าส่วนตัวของผู้ใช้ (เช่น หน้าตาแดชบอร์ด) — บันทึกที่บัญชี ใช้ได้ทุกเครื่อง */
     saveMyPrefs(key, value) {

@@ -46,7 +46,17 @@ defineCoreModule(['sendMessage', 'deleteMessage', 'pinMessage', 'setLocked', 'ma
         m.text = String(body.text || '').slice(0, 300);
       }
       else { m.text = String(body.text || '').slice(0, 1000); need(m.text.trim(), 'ข้อความว่าง'); }
+      /* แท็กชื่อ (@): รับเฉพาะสมาชิกห้องที่มี @ชื่อ อยู่ในข้อความจริง → แจ้งเตือนคนนั้น (กระดิ่ง + push) */
+      if (m.text && Array.isArray(body.mentions)) {
+        const ids = [...new Set(body.mentions.map(String))].filter(id => id !== u.id).slice(0, 10);
+        const list = S.members(roomId).filter(x => ids.includes(x.id)).map(x => ({ id: x.id, name: S.chatName(x.id) })).filter(x => m.text.includes('@' + x.name));
+        if (body.mentions.includes('all') && /(^|[^A-Za-z0-9])@all(?![A-Za-z0-9])/i.test(m.text)) list.unshift({ id: 'all', name: 'all' });   // @all = ทุกคนในห้องนี้
+        if (list.length) m.mentions = list;
+      }
       r.messages.push(m);
+      const direct = (m.mentions || []).filter(x => x.id !== 'all').map(x => x.id), all = (m.mentions || []).some(x => x.id === 'all');
+      const targets = all ? S.members(roomId).map(x => x.id).filter(id => id !== u.id) : direct;   // คนละ 1 แจ้งเตือนต่อข้อความ
+      targets.forEach(id => S._notify(id, { kind: 'mention', msg: m.id, room: roomId, title: `${S.chatName(u.id)} แท็ก${direct.includes(id) ? 'คุณ' : 'ทุกคน'}ใน${CHAT_ROOMS.find(c => c.id === roomId).name}`, body: m.text.slice(0, 160), link: `#/chat/${roomId}/${m.id}` }));
       if (type === 'announce') r.pinned = m.id;   // ประกาศถูกปักหมุดอัตโนมัติ
       S._markRead(roomId);
       return m;
@@ -62,6 +72,8 @@ defineCoreModule(['sendMessage', 'deleteMessage', 'pinMessage', 'setLocked', 'ma
       const m = r.messages.find(x => x.id === id);
       need(m && u && (u.role === 'admin' || m.userId === u.id), 'ไม่มีสิทธิ์ลบข้อความนี้');
       Object.assign(m, { type: 'deleted', text: '', sticker: null, image: null, deletedBy: u.role === 'admin' && m.userId !== u.id ? 'admin' : 'self' });
+      delete m.mentions;
+      const w = db().work; w.notifications = w.notifications.filter(n => n.kind !== 'mention' || n.msg !== id);   // ยกเลิกข้อความ → แจ้งเตือนที่มีข้อความนั้นหายด้วย
       if (r.pinned === id) r.pinned = null;
     },
     pinMessage(roomId, id) { need(me()?.role === 'admin', 'เฉพาะแอดมิน'); const r = db().chats[roomId]; r.pinned = r.pinned === id ? null : id; },
@@ -71,7 +83,12 @@ defineCoreModule(['sendMessage', 'deleteMessage', 'pinMessage', 'setLocked', 'ma
       S._systemMessage(roomId, v ? 'แอดมินล็อกห้อง: ส่งข้อความได้เฉพาะแอดมิน' : 'แอดมินเปิดห้องให้ทุกคนส่งข้อความได้แล้ว');
     },
     markRead(roomId) { S._markRead(roomId); },
-    _markRead(roomId) { const u = me(); if (u && S.canChat(u, roomId)) (db().chatReads[u.id] ||= {})[roomId] = ctx.now(); },
+    _markRead(roomId) {
+      const u = me(); if (!u || !S.canChat(u, roomId)) return;
+      (db().chatReads[u.id] ||= {})[roomId] = ctx.now();
+      db().work.notifications.forEach(n => { if (n.kind === 'mention' && n.userId === u.id && n.room === roomId) n.read = true; });   // เปิดอ่านในห้องแล้ว
+    },
+    unreadMentions: (userId, roomId) => db().work.notifications.filter(n => n.kind === 'mention' && !n.read && n.userId === userId && n.room === roomId).length,
     lastRead: (userId, roomId) => db().chatReads[userId]?.[roomId] || 0,
     unread(user, roomId) {
       if (!user || !S.canChat(user, roomId)) return 0;

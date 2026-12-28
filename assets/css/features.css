@@ -1016,3 +1016,77 @@ details.card summary { cursor: pointer; }
   .sx .sx-loc td:first-child { padding-left: 8px; white-space: normal; }
   .sx th, .sx td { padding-left: 4px; padding-right: 4px; }
 }
+
+/* ===== แชท: แท็กชื่อ (@) ===== */
+.tag-panel { position: absolute; left: 12px; right: 12px; bottom: 72px; max-width: 460px; max-height: min(320px, 50%); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 20px 50px -12px rgba(16,24,40,.3); padding: 6px; z-index: 6; animation: fadeUp .18s var(--ease-out); }
+.tag-panel[hidden] { display: none; }
+.tag-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 8px; font-size: 12px; color: var(--muted); }
+.tag-head .icon { width: 15px; height: 15px; }
+.tag-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 7px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.tag-item:hover, .tag-item.on { background: var(--red-50); }
+.tag-ava { position: relative; flex: none; display: inline-flex; }
+.tag-badge { position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--surface); background: var(--tp); color: #fff; display: grid; place-items: center; }
+.tag-badge .icon { width: 11px; height: 11px; }
+.tag-txt { flex: 1; min-width: 0; line-height: 1.35; }
+.tag-txt b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-txt small { display: block; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tag-pos { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--tp); background: color-mix(in srgb, var(--tp) 10%, #fff); }
+.tag-pos .icon { width: 15px; height: 15px; }
+.tp-admin { --tp: #D71920; } .tp-reception { --tp: #7C3AED; } .tp-trainer { --tp: #C2410C; } .tp-lifeguard { --tp: #0369A1; } .tp-firstaid { --tp: #0F7A57; } .tp-app { --tp: #5B6270; }
+.mention { font-weight: 600; color: #1D4ED8; }
+.mention.me { background: #FFE9A8; color: #6B4700; border-radius: 6px; padding: 1px 5px; }
+.msg.mine .mention { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.bubble.tagged { box-shadow: inset 3px 0 0 #F5B301, 0 1px 1px rgba(16,24,40,.05); }
+.room-dots { display: inline-flex; gap: 4px; align-items: center; }
+.at-dot { width: 20px; height: 20px; border-radius: 50%; background: #1D4ED8; color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+@media (max-width: 420px) { .tag-pos { padding: 4px 8px; } }
+.tag-all { border-bottom: 1px solid var(--line); border-radius: 12px 12px 0 0; margin-bottom: 4px; }
+.tag-group { width: 40px; height: 40px; border-radius: 50%; background: #1D4ED8; color: #fff; display: grid; place-items: center; }
+.tag-group .icon { width: 21px; height: 21px; }
+
+/* ===== ตารางเวรนักวิทย์ ===== */
+.sci-now { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.sci-cal .cal-d { min-height: 92px; }
+.sci-cal .rc-chip.me { border-color: var(--red); box-shadow: inset 0 0 0 1px var(--red); font-weight: 700; }
+.sci-me-dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; border: 2px solid var(--red); margin-right: 5px; vertical-align: -2px; }
+.sci-cal ~ .span-4 .who-cell { white-space: normal; min-width: 0; }
+.sci-cal ~ .span-4 td:first-child { white-space: normal; }
+.sci-off { display: block; color: var(--ink-2); font-size: 11.5px; line-height: 1.35; font-weight: 400; }
+.sci-mine { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow: auto; font-size: 14px; }
+.sci-mine li { display: flex; align-items: center; gap: 8px; }
+.sci-list { display: grid; gap: 8px; }
+.sci-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 12px; align-items: center; width: 100%; text-align: left; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); font: inherit; color: var(--ink); cursor: pointer; }
+.sci-row:hover, .sci-row:focus-visible { border-color: var(--red); outline: none; }
+.sci-row.paused { opacity: .6; }
+.sci-row > .icon { width: 18px; height: 18px; color: var(--ink-2); }
+.sci-who small { display: block; line-height: 1.4; }
+.sci-days { display: flex; flex-wrap: wrap; gap: 3px; justify-content: flex-end; max-width: 250px; }
+.sci-days i { font-style: normal; min-width: 26px; height: 24px; display: inline-grid; place-items: center; font-size: 12px; border-radius: 6px; background: var(--bg); color: var(--ink-2); }
+.sci-days i.no, .sci-key { background: var(--red-50); color: var(--red); font-weight: 700; box-shadow: inset 0 0 0 1px var(--red-100); }
+.sci-days small { flex-basis: 100%; text-align: right; color: var(--red); }
+.sci-key { display: inline-block; width: 14px; height: 14px; border-radius: 4px; vertical-align: -2px; }
+.sci-shift { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 14px 14px; margin: 0 0 14px; min-width: 0; }
+.sci-shift legend { padding: 0 6px; display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.sci-shift-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; max-width: 520px; }
+.sci-need { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; max-width: 520px; }
+.sci-need > div { display: grid; justify-items: center; gap: 2px; padding: 6px 2px; border-radius: 10px; background: var(--bg); color: var(--ink-2); font-size: 13px; }
+.sci-need > div.on { background: var(--red-50); color: var(--ink); }
+.sci-need b { font-size: 18px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.sci-need button { width: 100%; max-width: 40px; height: 30px; border: 0; border-radius: 8px; background: var(--surface); font: inherit; font-size: 18px; line-height: 1; color: var(--ink); cursor: pointer; }
+.hol-pick-d.sci-wk:not(.on), .hol-pick-legend .lg.sci-wk { background: var(--red-50); color: var(--red); border: 1.5px solid var(--red-100); }
+@media (max-width: 640px) {
+  .sci-cal .cal-d { min-height: 64px; }
+  .sci-cal .rc-chip .nm { display: block; text-overflow: clip; }
+  .sci-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .sci-days { grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; max-width: none; }
+  .sci-days small { text-align: left; }
+  .sci-shift { padding: 8px 10px 12px; }
+  .sci-shift-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sci-shift-row .field:first-child { grid-column: 1 / -1; }
+  .sci-shift-row .input { min-width: 0; width: 100%; }
+}
+
+/* แก้ตำแหน่งเจ้าหน้าที่ */
+.of-title { display: inline-flex; align-items: center; gap: 6px; }
+.of-title .icon { width: 15px; height: 15px; }
+.of-pick { display: flex; flex-wrap: wrap; gap: 6px; }

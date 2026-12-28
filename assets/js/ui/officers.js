@@ -63,7 +63,7 @@
     const others = list.filter(u => u.role !== 'officer_pending');
     const row = (u) => `<tr>
       <td><b>${U.esc(u.name || '(ไม่ระบุชื่อ)')}</b>${u.id === me.id ? ' <span class="badge tone-info">คุณ</span>' : ''}<span class="sub">${U.esc(u.email)}</span></td>
-      <td>${U.esc(u.title || '-')}</td><td>${U.esc(u.phone || '-')}</td><td>${roleBadge(u.role)}</td>
+      <td><span class="of-title">${U.esc(u.title || '-')}<button class="btn btn-ghost btn-icon btn-sm" data-title="${u.id}" title="แก้ตำแหน่ง" aria-label="แก้ตำแหน่งของ ${U.esc(u.name || u.email)}">${U.icon('edit')}</button></span></td><td>${U.esc(u.phone || '-')}</td><td>${roleBadge(u.role)}</td>
       <td>${U.fmtDateTime(u.approvedAt || u.createdAt)}</td>
       <td>${u.role === 'officer_pending' ? `<div class="flex" style="flex-wrap:nowrap"><button class="btn btn-sm" data-approve="${u.id}">${U.icon('check')} อนุมัติ</button><button class="btn btn-ghost btn-sm" data-reject="${u.id}">ไม่อนุมัติ</button></div>`
         : u.id === me.id ? '' : u.role === 'admin' ? `<button class="btn btn-ghost btn-sm" data-off="${u.id}">${U.icon('lock')} ระงับ</button>` : `<button class="btn btn-soft btn-sm" data-on="${u.id}">${U.icon('unlock')} เปิดใช้งาน</button>`}</td></tr>`;
@@ -77,7 +77,19 @@
       <h3 class="mt-3">เจ้าหน้าที่ทั้งหมด (${others.length})</h3>
       ${table(others.map(row).join(''))}`;
     const act = (fn, msg) => { try { fn(); U.toast(msg); adminOfficers(main); U.renderChrome('/admin'); } catch (e) { U.toast(e.message, true); } };
+    const titleDialog = (u) => {
+      const m = U.modal(`<div class="flex between mb-1"><h3 class="mb-0">แก้ตำแหน่ง</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
+        <p class="muted">${U.esc(u.name || u.email)}</p>
+        <form><div class="of-pick mb-2">${S.OFFICER_TITLES.map(t => `<button type="button" class="seg-btn ${t === u.title ? 'active' : ''}" data-pick="${U.esc(t)}">${U.esc(t)}</button>`).join('')}</div>
+        <div class="field"><label for="ofT">ตำแหน่ง (เลือกด้านบน หรือพิมพ์เอง)</label><input class="input" id="ofT" maxlength="100" required value="${U.esc(u.title || '')}"></div>
+        <button class="btn">บันทึก</button></form>`);
+      const i = U.$('#ofT', m), mark = () => U.$$('[data-pick]', m).forEach(b => b.classList.toggle('active', b.dataset.pick === i.value.trim()));
+      U.$$('[data-pick]', m).forEach(b => b.onclick = () => { i.value = b.dataset.pick; mark(); });
+      i.oninput = mark;
+      U.$('form', m).onsubmit = (e) => { e.preventDefault(); act(() => { S.setOfficerTitle(u.id, i.value); m.remove(); }, 'บันทึกตำแหน่งแล้ว'); };
+    };
     main.onclick = (e) => {
+      const t = e.target.closest('[data-title]'); if (t) return titleDialog(list.find(x => x.id === t.dataset.title));
       const b = e.target.closest('[data-approve],[data-reject],[data-off],[data-on]'); if (!b) return;
       const u = list.find(x => x.id === (b.dataset.approve || b.dataset.reject || b.dataset.off || b.dataset.on));
       if (b.dataset.approve && confirm(`อนุมัติ ${u.name} (${u.title}) เป็นเจ้าหน้าที่? จะเข้าถึงข้อมูลหลังบ้านได้ทั้งหมด`)) act(() => S.approveOfficer(u.id), 'อนุมัติแล้ว — ส่งอีเมลแจ้งเจ้าหน้าที่แล้ว');

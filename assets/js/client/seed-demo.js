@@ -164,6 +164,12 @@ function buildDemoDb(hash) {
   const leaver = staffIds[staffIds.length - 1];
   db.work.exits.push({ id: uid(), userId: leaver, lastDay: plus(-1), reason: 'ฝึกงานต่างจังหวัดภาคเรียนหน้า ไม่สะดวกปฏิบัติงานต่อ', ts: Date.now() - 36e5 * 20, status: 'pending' });
   S._notify(adminId, { kind: 'exit', title: `${S.chatName(leaver)} แจ้งสิ้นสุดการทำงาน`, body: 'ฝึกงานต่างจังหวัดภาคเรียนหน้า ไม่สะดวกปฏิบัติงานต่อ', link: '#/admin/certificates', ts: Date.now() - 36e5 * 20 });
+  /* ---- เวรพี่ ๆ นักวิทย์ (ชื่อสมมติ) ---- */
+  asAdmin(() => {
+    [['พี่นัท', [3]], ['พี่ฝน', [0, 1]], ['พี่บอล', []], ['พี่แนน', [5], [plus(6), plus(7), plus(20)]], ['พี่เจ', [0]]].forEach(([name, offDays, offDates]) => S.saveSciMember({ name, offDays, offDates: offDates || [] }));
+    [thisMonth, next, next2].forEach(ym => S.generateSciRoster(ym));
+    Object.assign(db.work.sciRoster[thisMonth], { status: 'confirmed', confirmedAt: U.at(thisMonth + '-01', '09:00') - 5 * 864e5, confirmedBy: adminId });
+  });
   S.runDailyReminders();
   return db;
 }

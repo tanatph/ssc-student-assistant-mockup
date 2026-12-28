@@ -586,14 +586,14 @@
     }
   }
 
-  function calendar(ym, cell, clickable) {
+  function calendar(ym, cell, clickable, isOn = (d) => S.isWorkDay(d)) {
     const dates = T.monthDates(ym);
     const lead = T.weekday(dates[0]);
     const today = T.dateKey();
     return `<div class="cal">
       ${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div class="cal-h">${d}</div>`).join('')}
       ${'<div class="cal-d empty"></div>'.repeat(lead)}
-      ${dates.map(d => `<div class="cal-d ${d === today ? 'today' : ''} ${S.isWorkDay(d) ? '' : 'off'} ${S.holiday(d) ? 'hol' : ''} ${clickable ? 'click' : ''}"${clickable ? ` data-date="${d}" role="button" tabindex="0" aria-label="${T.thDate(d)}${S.holiday(d) ? ' วันหยุด ' + U.esc(S.holiday(d).name) : ''}"` : ''}><span class="n">${+d.slice(8)}</span>${S.holiday(d) ? `<span class="hol-name" title="วันหยุด: ${U.esc(S.holiday(d).name)}">${U.esc(S.holiday(d).name)}</span>` : ''}${cell(d)}</div>`).join('')}
+      ${dates.map(d => `<div class="cal-d ${d === today ? 'today' : ''} ${isOn(d) ? '' : 'off'} ${S.holiday(d) ? 'hol' : ''} ${clickable ? 'click' : ''}"${clickable ? ` data-date="${d}" role="button" tabindex="0" aria-label="${T.thDate(d)}${S.holiday(d) ? ' วันหยุด ' + U.esc(S.holiday(d).name) : ''}"` : ''}><span class="n">${+d.slice(8)}</span>${S.holiday(d) ? `<span class="hol-name" title="วันหยุด: ${U.esc(S.holiday(d).name)}">${U.esc(S.holiday(d).name)}</span>` : ''}${cell(d)}</div>`).join('')}
     </div>`;
   }
 
@@ -753,7 +753,7 @@
   }
 
   function notifList(list) {
-    const ico = { shift: 'calendar', job: 'megaphone', roster: 'calendar', cert: 'award', exit: 'logout', attendance: 'clock' };
+    const ico = { mention: 'chat', shift: 'calendar', job: 'megaphone', roster: 'calendar', cert: 'award', exit: 'logout', attendance: 'clock' };
     return list.map(n => `<a class="notif ${n.read ? '' : 'unread'}" href="${n.link || '#'}"><span class="pos-ico">${U.icon(ico[n.kind] || 'bell')}</span><span><b>${U.esc(n.title)}</b><small>${U.esc(n.body).replace(/\n/g, '<br>')}</small><small class="muted">${U.fmtDateTime(n.ts)}</small></span></a>`).join('')
       || `<div class="empty">${U.icon('bell')}<p>ยังไม่มีการแจ้งเตือน</p></div>`;
   }
@@ -1722,6 +1722,7 @@
     document.addEventListener('click', (e) => { if (!e.target.closest('.bell-wrap')) p.hidden = true; }, { once: true });
   });
 
+  window.WorkUI = { calendar, MONTH_NAV, holidayDialog };   // ใช้ร่วมกับ ui/sci.js
   Object.assign(EXT.routes, { work: viewWork, certificate: viewCertificate, verify: viewVerify, notifications: viewNotifications });
   EXT.adminTabs.push(
     { id: 'roster', label: 'ตารางเวร', icon: 'calendar', view: adminRoster },
