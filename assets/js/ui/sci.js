@@ -36,6 +36,7 @@
         <div class="flex">
           <button class="btn btn-ghost btn-sm" id="sciHol">${U.icon('calendar')} วันหยุด</button>
           <a class="btn btn-ghost btn-sm" id="sciSet" href="${BASE}/settings">${U.icon('users')} รายชื่อและวันที่ไม่สะดวก</a>
+          ${r ? `<button class="btn btn-ghost btn-sm" id="sciPdf">${U.icon('download')} ดาวน์โหลด PDF</button>` : ''}
           ${people.length && (!r || draft) ? `<button class="btn ${r ? 'btn-ghost' : ''} btn-sm" id="sciGen">${U.icon('settings')} ${r ? 'จัดเวรใหม่อัตโนมัติ' : 'สร้างตารางอัตโนมัติ'}</button>` : ''}
           ${draft ? `<button class="btn btn-sm" id="sciOk">${U.icon('check')} ยืนยันเวร</button>` : ''}
           ${r && !draft ? `<button class="btn btn-ghost btn-sm" id="sciUnlock">${U.icon('unlock')} ปลดล็อกเพื่อจัดใหม่</button>` : ''}
@@ -61,6 +62,7 @@
     const again = () => view(main, ym), on = (id, fn) => { const b = U.$(id, main); if (b) b.onclick = fn; };
     U.$$('.cal-d[data-date]', main).forEach(c => { c.onclick = () => dayDialog(ym, c.dataset.date, again); c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.click(); } }; });
     on('#sciHol', () => W.holidayDialog(ym, null, again));
+    on('#sciPdf', () => RosterPDF.sci(ym));
     on('#sciGen', () => { if (r && !confirm('จัดเวรใหม่ทั้งเดือน? การแก้ไขด้วยมือจะหายไป')) return; if (attempt(() => S.generateSciRoster(ym))) { U.toast('จัดเวรแล้ว ตรวจและแก้ไขได้ก่อนยืนยัน'); again(); } });
     on('#sciOk', () => {
       if (!confirm(issues.length ? `ยังมี ${issues.length} จุดที่ควรตรวจ ต้องการยืนยันเลยหรือไม่?` : `ยืนยันตารางเวรนักวิทย์${T.thMonth(ym)}? พี่ที่มีบัญชีในระบบจะได้รับแจ้งเตือนและอีเมล`)) return;

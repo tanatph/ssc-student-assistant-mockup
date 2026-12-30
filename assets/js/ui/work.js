@@ -618,7 +618,7 @@
     body.innerHTML = `
       <div class="card">
         <div class="flex between mb-2">${MONTH_NAV(ym, '#/work/roster')}
-          ${confirmed && own ? `<label class="switch"><input type="checkbox" id="allToggle" ${showAll ? 'checked' : ''}><span></span>ดูทั้งฝ่าย</label>` : ''}</div>
+          ${confirmed ? `<div class="flex">${own ? `<label class="switch"><input type="checkbox" id="allToggle" ${showAll ? 'checked' : ''}><span></span>ดูทั้งฝ่าย</label>` : ''}<button class="btn btn-ghost btn-sm" id="pdfBtn">${U.icon('download')} ดาวน์โหลด PDF</button></div>` : ''}</div>
         ${confirmed ? `<nav class="tabs mb-2">${POSITIONS.map(p => `<a href="#" data-vpos="${p.id}" class="${p.id === vpos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}${p.id === pos ? ' (ฝ่ายของฉัน)' : ''}</span></a>`).join('')}</nav>
           ${own ? '' : `<div class="notice tone-info small mb-2">${U.icon('eye')}<span>ดูตารางฝ่าย${posTh(vpos)} (อ่านอย่างเดียว) — แลกเวรได้เฉพาะกับเพื่อนในฝ่าย${posTh(pos)}</span></div>`}` : ''}
         ${!r ? `<div class="empty">${U.icon('calendar')}<p>ยังไม่มีตารางเวรเดือนนี้</p></div>`
@@ -670,6 +670,7 @@
     body.onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const d = b.dataset;
+      if (b.id === 'pdfBtn') RosterPDF.staff(ym, { pos: vpos, mine: !showAll });
       if (d.request) swapRequestDialog(d.request, rerender);
       if (d.offer) swapOfferDialog(S.swaps().find(x => x.id === d.offer), u, rerender);
       if (d.cancel && confirm('ยกเลิกประกาศขอแลกเวรนี้?')) run(() => S.cancelSwap(d.cancel), 'ยกเลิกประกาศแล้ว');
@@ -882,6 +883,7 @@
           <button class="btn btn-ghost btn-sm" id="holBtn">${U.icon('calendar')} วันหยุด${(() => { const n = S.holidays().filter(h => h.date.startsWith(ym)).length; return n ? ` <span class="badge tone-warn">${n}</span>` : ''; })()}</button>
           <a class="btn btn-ghost btn-sm" id="offBtn" href="#/admin/roster/off">${U.icon('user')} วันที่ไม่สะดวก</a>
           <button class="btn btn-ghost btn-sm" id="staffBtn">${U.icon('users')} ตั้งจำนวนคน</button>
+          ${r ? `<button class="btn btn-ghost btn-sm" id="pdfBtn">${U.icon('download')} ดาวน์โหลด PDF</button>` : ''}
           ${!r ? `<button class="btn btn-ghost btn-sm" id="genBtn">${U.icon('settings')} สร้างตารางอัตโนมัติ</button>` : ''}
           ${draft ? `<button class="btn btn-ghost btn-sm" id="genPosBtn">${U.icon('settings')} จัดใหม่เฉพาะฝ่าย${posTh(pos)}</button><button class="btn btn-ghost btn-sm" id="genBtn">${U.icon('settings')} จัดใหม่ทุกฝ่าย</button>` : ''}
           ${draft ? `<button class="btn btn-sm" id="confirmBtn">${U.icon('check')} ยืนยันเวรและแจ้งนิสิต</button>` : ''}
@@ -920,6 +922,7 @@
     const activeTab = U.$('.tabs .active', main); if (activeTab) activeTab.parentNode.scrollLeft = activeTab.offsetLeft - activeTab.parentNode.offsetLeft - 16;   // เลื่อนแถบฝ่ายให้เห็นฝ่ายที่เลือก (มือถือ)
     U.$$('[data-pos]', main).forEach(a => a.onclick = (e) => { e.preventDefault(); sessionStorage.setItem('roster-pos', a.dataset.pos); rerender(); });
     U.$$('.cal-d[data-date]', main).forEach(c => { c.onclick = () => rosterDay(ym, c.dataset.date, pos, rerender); c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.click(); } }; });
+    U.$('#pdfBtn') && (U.$('#pdfBtn').onclick = () => RosterPDF.staff(ym, { pos, admin: true }));
     U.$('#staffBtn').onclick = () => staffingDialog(ym, pos, rerender);
     U.$('#holBtn').onclick = () => holidayDialog(ym, null, rerender);
     U.$('#genBtn') && (U.$('#genBtn').onclick = () => { if (r && !confirm(`จัดเวรใหม่ทุกฝ่ายทั้งเดือน? การแก้ไขด้วยมือของทุกฝ่ายจะหายไป`)) return; S.generateRoster(ym); U.toast('จัดเวรอัตโนมัติแล้ว ตรวจและแก้ไขได้ก่อนยืนยัน'); rerender(); });
