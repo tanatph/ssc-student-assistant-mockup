@@ -64,11 +64,18 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'saveSciC
       const u = ctx.db().users.find(x => x.id === m.userId); if (!u) return m.snap || 'ไม่พบชื่อ';
       const n = S.chatName(u.id); return n === 'พี่แอดมิน' ? u.name || n : n;
     },
-    /* ชื่อจริงสำหรับเอกสาร: ผูกบัญชี = ชื่อในบัญชี · ไม่ผูก = ชื่อที่พิมพ์ไว้ (ตัดคำว่า พี่) */
-    sciRealName(id) {
-      const m = find(id), u = m && m.userId && ctx.db().users.find(x => x.id === m.userId);
-      return U.nameParts((u && u.name) || (m && m.snap) || S.sciName(id))[0] || S.sciName(id);
+    /* ชื่อจริงสำหรับเอกสาร: ชื่อจริงที่ใส่ไว้ → บัญชีที่ผูก → บัญชีเจ้าหน้าที่ที่ชื่อเล่นหรือชื่อจริงตรงกันคนเดียว · '' = ไม่รู้ชื่อจริง */
+    _sciReal(id) {
+      const m = find(id); if (!m) return '';
+      const one = (s) => U.nameParts(s)[0], typed = one(m.name), users = ctx.db().users;
+      if (one(m.realName)) return one(m.realName);
+      if (m.userId) return one((users.find(x => x.id === m.userId) || {}).name || m.snap);
+      const hit = typed ? users.filter(x => x.role === 'admin' && one(x.name) && (one(x.nickname) === typed || one(x.name) === typed)) : [];
+      return hit.length === 1 ? one(hit[0].name) : '';
     },
+    sciRealName: (id) => S._sciReal(id) || U.nameParts(S.sciName(id))[0] || S.sciName(id),
+    /* คนที่ระบบยังไม่รู้ชื่อจริง (พิมพ์ชื่อไว้เอง ไม่ตรงกับบัญชีไหน) */
+    sciNoReal: () => S.sciActive().filter(m => !S._sciReal(m.id)),
     /* เบอร์ติดต่อเวลาเกิดเหตุ (แสดงในไฟล์ PDF ตารางเวร) — นิสิตช่วยงานได้รับเฉพาะ contacts ที่เซิร์ฟเวอร์ตัดมาให้ ไม่เห็นวันที่ไม่สะดวกหรือหมายเหตุ */
     sciContacts: () => (W().sci && W().sci.contacts) || (() => {
       const duty = S.sciActive().filter(m => m.phone).map(m => ({ id: m.id, name: S.sciRealName(m.id), phone: m.phone }));
@@ -116,6 +123,7 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'saveSciC
         rec.phone = String(m.phone || '').replace(/[-\s]/g, '');
         need(!rec.phone || /^0\d{8,9}$/.test(rec.phone), 'เบอร์โทรศัพท์ไม่ถูกต้อง (9–10 หลัก ขึ้นต้นด้วย 0)');
       }
+      if (m.realName !== undefined) rec.realName = String(m.realName || '').trim().replace(/\s+/g, ' ').slice(0, 60);
       const u = userId && ctx.db().users.find(x => x.id === userId);
       if (u) rec.snap = u.name || S.chatName(u.id);   // กันชื่อหายเมื่อบัญชีถูกลบ
       if (old) return Object.assign(old, rec);

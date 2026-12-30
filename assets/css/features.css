@@ -206,6 +206,7 @@
 .loc-fitness { --c: #D71920; } .loc-badminton { --c: #1D4ED8; } .loc-aquatic { --c: #0E9AA7; } .loc-tennis { --c: #7C3AED; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-month { grid-column: 1 / -1; text-align: center; font-family: var(--font-head); font-weight: 700; font-size: 20px; line-height: 1.4; color: var(--red); background: var(--red-50, #FDEDEE); border-radius: 10px; padding: 6px 8px; }
 .cal-h { text-align: center; font-size: 12px; color: var(--muted); padding: 4px 0; }
 .cal-d { min-height: 86px; border-radius: 10px; background: var(--bg); padding: 6px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cal-d.empty { background: transparent; }

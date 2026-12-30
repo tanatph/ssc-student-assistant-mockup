@@ -591,6 +591,7 @@
     const lead = T.weekday(dates[0]);
     const today = T.dateKey();
     return `<div class="cal">
+      <div class="cal-month">${T.thMonth(ym)}</div>
       ${['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map(d => `<div class="cal-h">${d}</div>`).join('')}
       ${'<div class="cal-d empty"></div>'.repeat(lead)}
       ${dates.map(d => `<div class="cal-d ${d === today ? 'today' : ''} ${isOn(d) ? '' : 'off'} ${S.holiday(d) ? 'hol' : ''} ${clickable ? 'click' : ''}"${clickable ? ` data-date="${d}" role="button" tabindex="0" aria-label="${T.thDate(d)}${S.holiday(d) ? ' วันหยุด ' + U.esc(S.holiday(d).name) : ''}"` : ''}><span class="n">${+d.slice(8)}</span>${S.holiday(d) ? `<span class="hol-name" title="วันหยุด: ${U.esc(S.holiday(d).name)}">${U.esc(S.holiday(d).name)}</span>` : ''}${cell(d)}</div>`).join('')}

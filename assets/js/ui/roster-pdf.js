@@ -13,12 +13,18 @@
 
   /* ---------- เครื่องมือวาด ---------- */
   const image = (src) => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; });
+  /* ฟอนต์โหลดไม่ครบ (เน็ตสะดุด) → โหลดสไตล์ชีตฟอนต์ใหม่แล้วลองอีกไม่เกิน 2 รอบ ไม่งั้นตัวเลขกับตัวอักษรจะคนละแบบ */
+  const FONTS = ['600 20px Prompt', '700 20px Prompt', '400 14px "Noto Sans Thai"', '600 14px "Noto Sans Thai"'];
+  const wait = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms, null))]);
+  const loadFonts = async () => (await Promise.all(FONTS.map(f => wait(document.fonts.load(f, 'กขAB12').catch(() => null), 6000)))).every(x => x && x.length);
+  const reloadFonts = (n) => wait(new Promise(r => { const old = document.querySelector('link[href*="fonts.googleapis.com/css"]'); if (!old) return r(); const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = old.href.replace(/&retry=\d+/, '') + '&retry=' + n; l.onload = l.onerror = r; document.head.appendChild(l); }), 6000);
   let ready = null;
-  const prepare = () => ready || (ready = Promise.all([
-    Promise.all(LOGOS.map(image)),
-    ...['600', '700'].map(w => document.fonts.load(`${w} 20px Prompt`, 'กขAB12').catch(() => 0)),
-    ...['400', '600'].map(w => document.fonts.load(`${w} 14px "Noto Sans Thai"`, 'กขAB12').catch(() => 0))
-  ]).then(r => { if (r.slice(1).some(x => !x || !x.length) || !r[0][0]) ready = null; return r[0]; }));
+  const prepare = () => ready || (ready = (async () => {
+    const logos = Promise.all(LOGOS.map(image)); let ok = await loadFonts();
+    for (let n = 1; !ok && n <= 2 && navigator.onLine; n++) { await reloadFonts(n); ok = await loadFonts(); }
+    const out = await logos; if (!ok || !out[0]) ready = null;   // ครั้งหน้าลองใหม่
+    return out;
+  })());
   const font = (g, size, weight = 400, fam = BODY) => { g.font = `${weight} ${size}px ${fam}`; };
   const box = (g, x, y, w, h, r, fill, stroke, lw = 1) => { g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
   /* ตัดข้อความให้พอดีโดยไม่ทิ้งสระ/วรรณยุกต์ลอย */
@@ -45,12 +51,10 @@
     let x = M;
     logos.forEach(i => { if (!i) return; const h = 54, w = h * i.naturalWidth / i.naturalHeight; g.drawImage(i, x, 19, w, h); x += w + 12; });
     if (x > M) { g.fillStyle = C.line; g.fillRect(x, 24, 1, 44); x += 14; }
-    const month = T.thMonth(p.ym);
-    font(g, 31, 700, HEAD); const mw = g.measureText(month).width;
-    const room = W - M - mw - 24 - x;
-    text(g, p.title, x, 46, { size: 27, weight: 700, fam: HEAD, max: room });
+    const room = W - M - 190 - x;   // ขวาสุดเว้นไว้ให้สถานะการยืนยัน
+    const tw = text(g, p.title, x, 46, { size: 27, weight: 700, fam: HEAD, max: room });
+    if (p.time) { font(g, 18, 700, HEAD); const w = g.measureText(p.time).width + 28, px = x + tw + 16; box(g, px, 23, w, 31, 15.5, C.red); text(g, p.time, px + w / 2, 45, { size: 18, weight: 700, fam: HEAD, color: '#fff', align: 'center' }); }
     text(g, p.sub, x, 69, { size: 15.5, color: C.ink2, max: room });
-    text(g, month, W - M, 47, { size: 31, weight: 700, fam: HEAD, color: C.red, align: 'right' });
     if (p.draft) { const t = 'ฉบับร่าง ยังไม่ยืนยัน'; font(g, 13.5, 600); const w = g.measureText(t).width + 20; box(g, W - M - w, 54, w, 21, 10.5, '#FEF5DC'); text(g, t, W - M - w / 2, 69.5, { size: 13.5, weight: 600, color: '#8A5A00', align: 'center' }); }
     else if (p.confirmedAt) text(g, `ยืนยันเมื่อ ${U.fmtDateTime(p.confirmedAt)}`, W - M, 69, { size: 13.5, color: C.muted, align: 'right' });
     text(g, 'ศูนย์กีฬาสิรินธร คณะพลศึกษา มหาวิทยาลัยศรีนครินทรวิโรฒ', M, H - 9, { size: 11, color: C.muted });
@@ -89,32 +93,35 @@
   /* ---------- หน้าปฏิทิน ---------- */
   const GAP = 3;
   /* เลือกแบบจัดชื่อที่ได้ตัวหนังสือใหญ่ที่สุด และใช้ขนาดเดียวกันทั้งหน้า
-     line = 1 คอลัมน์ ชื่อ + สถานที่/กะ · tel = ชื่อ + กะ แล้วเบอร์โทรบรรทัดล่าง · duo = 2 คอลัมน์ สถานที่/กะอยู่บรรทัดล่าง · mini = 2 คอลัมน์ มีแต่ป้ายสถานที่
+     line = 1 คอลัมน์ ชื่อ + สถานที่/กะ · duo = 2 คอลัมน์ สถานที่/กะอยู่บรรทัดล่าง · mini = 2 คอลัมน์ มีแต่ป้ายสถานที่
      วันละหลายคนจนตัวหนังสือเล็ก → บีบช่องว่างแทนการย่อตัวหนังสือ (dense) */
   function plan(g, p, weeks, avail, cw) { const a = fitPlan(g, p, weeks, avail, cw, 25, 3, .72); return a.fs >= 14 ? a : [a, fitPlan(g, p, weeks, avail, cw, 21, 1.5, .8)].sort((x, y) => y.fs - x.fs)[0]; }
   function fitPlan(g, p, weeks, avail, cw, dh, gap, ratio) {
     const multi = p.locs.length > 1, names = [...new Set(p.items.filter(i => i.name).map(i => (i.swapped ? '⇄ ' : '') + i.name))];
     const width = (list, w) => { font(g, 100, w); return Math.max(1, ...list.map(s => g.measureText(s).width)) / 100; };
     const nw = width(names, 600), notes = width(multi ? p.locs.map(T.locShort) : p.shifts.map(d => d.name), 400), full = cw - 10, half = (full - GAP) / 2;
-    const modes = p.mine ? [['duo', 1, 46, 1]] : [['line', 1, 32, 1]].concat(p.items.some(i => i.phone) ? [['tel', 1, 46, 1.25]] : [], [['duo', 2, 38, 1], ['mini', 2, 32, .94]]);
+    const modes = p.mine ? [['duo', 1, 46, 1]] : p.time ? [['line', 1, 40, 1]] : [['line', 1, 32, 1], ['duo', 2, 38, 1], ['mini', 2, 32, .94]];
     return modes.map(([id, cols, cap, bonus]) => {
       const rows = weeks.map(n => Math.max(1, Math.ceil(n / cols))), unit = (avail - weeks.length * (dh + 2)) / rows.reduce((a, b) => a + b, 0), ch = Math.min(cap, unit - gap), b = multi ? Math.min(18, ch - 3) + 4 : 0;
-      const high = id === 'duo' ? ch * .5 : id === 'tel' ? ch * .42 : ch * ratio;
-      const wide = id === 'duo' ? ((cols > 1 ? half : full) - 10) / nw : id === 'mini' ? (half - 9 - b) / nw : id === 'tel' ? (full - 18) / (nw + notes * .75) : (full - 16 - b) / (nw + notes * .75);
-      const ok = id === 'duo' ? ch >= 34 || p.mine : id === 'tel' ? ch >= 33 : true, fs = Math.min(19, high, Math.max(wide, 12.5));
+      const high = id === 'duo' ? ch * .5 : ch * ratio;
+      const wide = id === 'duo' ? ((cols > 1 ? half : full) - 10) / nw : id === 'mini' ? (half - 9 - b) / nw : (full - 16 - b) / (nw + notes * .75);
+      const ok = id === 'duo' ? ch >= 34 || p.mine : true, fs = Math.min(p.time ? 22 : 19, high, Math.max(wide, 12.5));
       return { id, cols, rows, unit, ch, b, fs, dh, gap, score: ok ? fs * bonus : 0 };
     }).sort((a, b) => b.score - a.score)[0];
   }
   function calendarPage(g, p) {
     const dates = T.monthDates(p.ym), lead = T.weekday(dates[0]), weeks = Math.ceil((lead + dates.length) / 7);
-    const cw = (W - M * 2) / 7, top = TOP, hh = 28, bottom = contacts(g, p, true);
+    const cw = (W - M * 2) / 7, top = TOP, mh = 38, hh = mh + 27,   // mh = แถบชื่อเดือนบนหัวปฏิทิน
+      bottom = contacts(g, p, true);
     const by = {}; p.items.forEach(i => (by[i.date] ||= []).push(i));
     const most = Array.from({ length: weeks }, (_, w) => Math.max(0, ...dates.filter((d, i) => Math.floor((i + lead) / 7) === w).map(d => (by[d] || []).length)));
     const L = plan(g, p, most, bottom - top - hh, cw), heights = L.rows.map(n => L.dh + 2 + n * L.unit);
     g.save(); box(g, M, top, W - M * 2, bottom - top, 10); g.clip();
+    g.fillStyle = C.red50; g.fillRect(M, top, W - M * 2, mh);
+    text(g, T.thMonth(p.ym), W / 2, top + 28, { size: 27, weight: 700, fam: HEAD, color: C.red, align: 'center' });
     ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'].forEach((d, i) => {
-      g.fillStyle = i ? C.ink : C.red; g.fillRect(M + cw * i, top, cw + 1, hh);
-      text(g, d, M + cw * (i + .5), top + 19.5, { size: 15.5, weight: 600, fam: HEAD, color: '#fff', align: 'center' });
+      g.fillStyle = i ? C.ink : C.red; g.fillRect(M + cw * i, top + mh, cw + 1, hh - mh);
+      text(g, d, M + cw * (i + .5), top + mh + 19, { size: 15.5, weight: 600, fam: HEAD, color: '#fff', align: 'center' });
     });
     let y = top + hh;
     heights.forEach((h, w) => {
@@ -139,19 +146,18 @@
     legend(g, p, H - 32);
   }
   function chip(g, p, L, s, x, y, w) {
-    const tone = shiftTone(s.shift), { ch, fs, id } = L, multi = p.locs.length > 1 && s.loc, two = id === 'duo' || (id === 'tel' && s.phone), base = two ? y + ch * .44 : y + ch / 2 + fs * .36;
+    const tone = shiftTone(s.shift), { ch, fs, id } = L, multi = p.locs.length > 1 && s.loc, two = id === 'duo', base = two ? y + ch * .44 : y + ch / 2 + fs * .36;
     box(g, x, y, w, ch, 4, s.name ? tone.bg : '#fff', s.name ? null : '#B9BEC7');
     g.fillStyle = tone.bar; g.fillRect(x, y, 4, ch);
     let tx = x + 8, right = x + w - 4;
     if (multi && id !== 'duo') { locBadge(g, s.loc, tx - 1, y + (ch - L.b + 4) / 2, L.b - 4); tx += L.b; }
-    if (id === 'line' || id === 'tel') right -= text(g, multi ? T.locShort(s.loc) : p.shiftName(s.shift), right - 1, base, { size: fs * .75, color: multi ? C.ink2 : tone.fg, align: 'right' }) + 5;
+    if (id === 'line' && !p.time) right -= text(g, multi ? T.locShort(s.loc) : p.shiftName(s.shift), right - 1, base, { size: fs * .75, color: multi ? C.ink2 : tone.fg, align: 'right' }) + 5;
     /* ชื่อยาวกว่าช่อง: ย่อเฉพาะชื่อนั้น → บีบตัวอักษรให้แคบลง → ตัดท้ายเป็นทางสุดท้าย */
     const name = s.name ? (s.swapped ? '⇄ ' : '') + s.name : 'ว่าง'; font(g, fs, 600);
     const room = right - tx, size = Math.max(Math.min(fs, 11), Math.min(fs, fs * room / g.measureText(name).width));
     font(g, size, 600); const sx = Math.max(.68, Math.min(1, room / g.measureText(name).width));
     g.save(); g.translate(tx, base); g.scale(sx, 1); text(g, name, 0, 0, { size, weight: s.name ? 600 : 400, color: s.name ? C.ink : C.muted, max: room / sx + .5 }); g.restore();
     if (id === 'duo') text(g, multi ? T.locShort(s.loc) : p.shiftName(s.shift), tx, y + ch * .86, { size: Math.min(L.cols > 1 ? 12.5 : 15, ch * .34), weight: 600, color: multi ? LOC[s.loc] || C.ink2 : tone.fg, max: right - tx });
-    else if (two) text(g, 'โทร ' + T.phoneTh(s.phone), tx, y + ch * .85, { size: Math.min(15, ch * .34), weight: 600, color: C.redD, max: x + w - 4 - tx });
   }
   function legend(g, p, y) {
     let x = M; const size = 13;
@@ -203,10 +209,11 @@
   }
 
   /* ---------- หน้าต่าง: เลือก ดูตัวอย่าง ดาวน์โหลด ---------- */
-  function dialog({ heading, choices, choice, missing, make }) {
+  function dialog({ heading, choices, choice, missing, noReal, make }) {
     const m = U.modal(`<div class="flex between mb-2" style="flex-wrap:nowrap"><h3 class="mb-0">${U.esc(heading)}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
       ${choices ? `<div class="seg mb-2" role="radiogroup" aria-label="ตารางที่ต้องการ">${choices.map(([v, t]) => `<label><input type="radio" name="pdfWhat" value="${v}" ${v === choice ? 'checked' : ''}>${U.esc(t)}</label>`).join('')}</div>` : ''}
       ${missing && missing.length ? `<div class="notice tone-warn small mb-2">${U.icon('alert')}<span>ยังไม่มีเบอร์ติดต่อ: ${missing.map(U.esc).join(', ')} — <a href="#/admin/sci/settings" data-close>เพิ่มเบอร์</a></span></div>` : ''}
+      ${noReal && noReal.length ? `<div class="notice tone-warn small mb-2">${U.icon('alert')}<span>ยังไม่ได้ใส่ชื่อจริง: ${noReal.map(U.esc).join(', ')} — <a href="#/admin/sci/settings" data-close>ใส่ชื่อจริง</a></span></div>` : ''}
       <div class="pdf-view" id="pdfView" tabindex="0" aria-label="ตัวอย่างหน้ากระดาษ"></div>
       <div class="flex between mt-2"><small class="muted" id="pdfInfo"></small><div class="flex">
         <button class="btn btn-ghost" id="pdfShare" hidden>${U.icon('send')} แชร์</button>
@@ -229,6 +236,7 @@
     preview().catch(fail);
   }
 
+  const nick = () => S.sciNoReal().map(m => S.sciName(m.id));
   const noPhone = () => S.sciActive().filter(m => !m.phone).map(m => S.sciName(m.id));
 
   /* ชื่อจริงของนิสิต · ชื่อซ้ำกันในหน้าเดียว → เติมอักษรแรกของนามสกุล */
@@ -250,7 +258,7 @@
     };
     const own = !admin && S.posOfUser(me) === pos;
     dialog({
-      heading: `ตารางเวร${T.thMonth(ym)}`, missing: admin ? noPhone() : [],
+      heading: `ตารางเวร${T.thMonth(ym)}`, missing: admin ? noPhone() : [], noReal: admin ? nick() : [],
       choices: admin ? [['one', `ฝ่าย${T.posTh(pos)}`], ['all', 'ทุกฝ่าย']] : own ? [['one', `ทั้งฝ่าย${T.posTh(pos)}`], ['mine', 'เฉพาะเวรของฉัน']] : null, choice: mine && own ? 'mine' : 'one',
       make(what) {
         const list = what === 'all' ? POSITIONS.map(p => p.id).filter(p => r.shifts.some(s => s.position === p)) : [pos];
@@ -263,10 +271,12 @@
   function sci(ym) {
     const r = S.sciRoster(ym); if (!r) return U.toast('ยังไม่มีตารางเวรเดือนนี้', true);
     const defs = S.sciShifts(), ord = (s) => defs.findIndex(d => d.id === s.shift);
-    const items = r.shifts.slice().sort((a, b) => ord(a) - ord(b)).map(s => ({ date: s.date, shift: s.shift, who: s.who, name: s.who ? S.sciRealName(s.who) : '', phone: s.who && (S.sciMember(s.who) || {}).phone || '' }));
+    const items = r.shifts.slice().sort((a, b) => ord(a) - ord(b)).map(s => ({ date: s.date, shift: 'afternoon', who: s.who, name: s.who ? S.sciRealName(s.who) : '' }));
+    /* ไฟล์ของนักวิทย์ไม่แยกกะ: บอกเวลาไว้ที่หัวกระดาษครั้งเดียว (เวลาของกะที่เริ่มช้าสุดในตาราง = กะบ่าย) */
+    const used = defs.filter(d => r.shifts.some(s => s.shift === d.id)), def = (used.length ? used : defs).slice().sort((a, b) => b.start.localeCompare(a.start))[0], dot = (t) => t.replace(':', '.');
     const page = { ym, title: 'ตารางเวรนักวิทยาศาสตร์การกีฬา', sub: 'ดูแลทุกพื้นที่ · ศูนย์กีฬาสิรินธร มศว', draft: r.status === 'draft', confirmedAt: r.confirmedAt, items, contacts: S.sciContacts(), locs: [],
-      shifts: defs.filter(d => items.some(i => i.shift === d.id)), shiftName: (id) => S.sciShift(id).name, isOn: (d) => S.sciNeeds(d).length > 0 };
-    dialog({ heading: `ตารางเวรนักวิทย์ ${T.thMonth(ym)}`, missing: noPhone(),
+      time: `เวลา ${dot(def.start)} - ${dot(def.end)} น.`, shifts: [], shiftName: () => '', isOn: (d) => S.sciNeeds(d).length > 0 };
+    dialog({ heading: `ตารางเวรนักวิทย์ ${T.thMonth(ym)}`, missing: noPhone(), noReal: nick(),
       make: () => ({ name: `ตารางเวรนักวิทยาศาสตร์การกีฬา ${T.thMonth(ym)}`, pages: [page] }) });
   }
 

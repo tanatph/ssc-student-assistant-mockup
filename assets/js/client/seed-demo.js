@@ -168,8 +168,8 @@ function buildDemoDb(hash) {
   S._notify(adminId, { kind: 'exit', title: `${S.chatName(leaver)} แจ้งสิ้นสุดการทำงาน`, body: 'ฝึกงานต่างจังหวัดภาคเรียนหน้า ไม่สะดวกปฏิบัติงานต่อ', link: '#/admin/certificates', ts: Date.now() - 36e5 * 20 });
   /* ---- เวรพี่ ๆ นักวิทย์ (ชื่อสมมติ) ---- */
   asAdmin(() => {
-    [['พี่นัท', [3]], ['พี่ฝน', [0, 1]], ['พี่บอล', []], ['พี่แนน', [5], [plus(6), plus(7), plus(20)]], ['พี่เจ', [0]]].forEach(([name, offDays, offDates], i) => S.saveSciMember({ name, offDays, offDates: offDates || [], phone: '080000000' + (i + 1) }));
-    S.saveSciContact({ name: 'พี่ต้น', role: 'หัวหน้างาน', phone: '0800000006' });
+    [['พี่นัท', [3]], ['พี่ฝน', [0, 1]], ['พี่บอล', []], ['พี่แนน', [5], [plus(6), plus(7), plus(20)]], ['พี่เจ', [0]]].forEach(([name, offDays, offDates], i) => S.saveSciMember({ name, offDays, offDates: offDates || [], phone: '080000000' + (i + 1), realName: ['นัทธพงศ์', 'วรรณภา', 'ธีรภัทร', 'กมลชนก', 'เจษฎา'][i] }));
+    S.saveSciContact({ name: 'ต้นตระการ', role: 'หัวหน้างาน', phone: '0800000006' });
     [thisMonth, next, next2].forEach(ym => S.generateSciRoster(ym));
     Object.assign(db.work.sciRoster[thisMonth], { status: 'confirmed', confirmedAt: U.at(thisMonth + '-01', '09:00') - 5 * 864e5, confirmedBy: adminId });
   });
