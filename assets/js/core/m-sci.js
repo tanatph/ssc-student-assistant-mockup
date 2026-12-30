@@ -64,6 +64,8 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
       const u = ctx.db().users.find(x => x.id === m.userId); if (!u) return m.snap || 'ไม่พบชื่อ';
       const n = S.chatName(u.id); return n === 'พี่แอดมิน' ? u.name || n : n;
     },
+    /* เบอร์ติดต่อเวลาเกิดเหตุ (แสดงในไฟล์ PDF ตารางเวร) — นิสิตช่วยงานได้รับเฉพาะ contacts ที่เซิร์ฟเวอร์ตัดมาให้ ไม่เห็นวันที่ไม่สะดวกหรือหมายเหตุ */
+    sciContacts: () => (W().sci && W().sci.contacts) || S.sciActive().filter(m => m.phone).map(m => ({ id: m.id, name: S.sciName(m.id), phone: m.phone })),
     sciMine: (userId) => (cfg().members.find(m => m.userId === userId && !m.removed) || {}).id || null,
     /* เหตุผลที่อยู่เวรวันนั้นไม่ได้ ('' = สะดวก) */
     sciOff(id, date) {
@@ -83,6 +85,10 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
       need(userId || !c.members.some(x => !x.removed && !x.userId && x.name === name && x !== old), 'มีชื่อนี้ในรายชื่อแล้ว');
       const { offDays, offDates } = S._cleanOff(m);
       const rec = { userId, name, offDays, offDates, note: String(m.note || '').trim().slice(0, 120), active: m.active !== false };
+      if (m.phone !== undefined) {
+        rec.phone = String(m.phone || '').replace(/[-\s]/g, '');
+        need(!rec.phone || /^0\d{8,9}$/.test(rec.phone), 'เบอร์โทรศัพท์ไม่ถูกต้อง (9–10 หลัก ขึ้นต้นด้วย 0)');
+      }
       const u = userId && ctx.db().users.find(x => x.id === userId);
       if (u) rec.snap = u.name || S.chatName(u.id);   // กันชื่อหายเมื่อบัญชีถูกลบ
       if (old) return Object.assign(old, rec);
@@ -97,7 +103,7 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
       const m = find(id); need(m && !m.removed, 'ไม่พบรายชื่อนี้');
       const today = U.dateKey(ctx.now()); let cleared = 0, used = false;
       Object.values(months()).forEach(r => r.shifts.forEach(s => { if (s.who !== id) return; if (s.date >= today) { s.who = ''; cleared++; } else used = true; }));
-      if (used) Object.assign(m, { name: S.sciName(id), removed: true, active: false, offDays: [], offDates: [] });
+      if (used) Object.assign(m, { name: S.sciName(id), removed: true, active: false, offDays: [], offDates: [], phone: '' });
       else cfg().members = cfg().members.filter(x => x !== m);
       return { cleared };
     },
