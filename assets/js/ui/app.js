@@ -78,7 +78,7 @@
     t.className = 'toast' + (err ? ' err' : '');
     t.innerHTML = icon(err ? 'alert' : 'checkc') + `<span>${esc(msg)}</span>`;
     $('#toasts').appendChild(t);
-    setTimeout(() => t.remove(), 3200);
+    setTimeout(() => t.remove(), Math.min(9000, Math.max(3200, String(msg).length * 70)));
   }
 
   function modal(html) {

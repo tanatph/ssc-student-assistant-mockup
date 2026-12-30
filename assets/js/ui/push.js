@@ -44,6 +44,23 @@
     mem.set(EP, null); mem.set(FOR, null);
   }
 
+  /* ผลการส่งทดสอบ — ถ้าระบบยังไม่ได้รับสิทธิ์ แอดมินจะเห็นวิธีเปิดสิทธิ์ */
+  function tested(r) {
+    if (r.sent) return U.toast('ส่งแล้ว — รอสักครู่ แจ้งเตือนจะขึ้นบนเครื่อง');
+    if (r.why === 'auth' && r.help) return authDialog(r.help);
+    U.toast(r.why === 'auth' ? 'ระบบยังไม่ได้เปิดสิทธิ์ส่งแจ้งเตือน กรุณาแจ้งเจ้าหน้าที่' : r.total ? 'ส่งไม่สำเร็จ ลองใหม่อีกครั้งในอีกสักครู่' : 'เครื่องนี้ยังไม่ได้ลงทะเบียน — กดปิดแจ้งเตือน แล้วเปิดใหม่อีกครั้ง', true);
+  }
+  function authDialog(h) {
+    const link = (u, cls, t) => /^https:\/\/([a-z]+\.)?google\.com\//.test(u || '') ? `<a class="btn ${cls}" href="${U.esc(u)}" target="_blank" rel="noopener">${t}</a>` : '';
+    U.modal(`<div class="flex between mb-1"><h3 class="mb-0">เปิดสิทธิ์ส่งแจ้งเตือน</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
+      <p class="small muted">Google ยังไม่ได้รับอนุญาตให้ระบบส่งแจ้งเตือนออกไปที่มือถือ ทำครั้งเดียว ใช้ได้กับทุกคนทุกเครื่อง</p>
+      <div class="notice tone-info small mb-2">${U.icon('user')}<span>ต้องใช้<b>บัญชี Google ที่เป็นเจ้าของระบบ</b> บัญชีอื่นกดแทนไม่ได้</span></div>
+      ${h.url ? `<ol class="small push-steps"><li>กด “เปิดหน้าอนุญาต” แล้วเลือกบัญชีเจ้าของระบบ</li><li>ติ๊กสิทธิ์ให้<b>ครบทุกข้อ</b> แล้วกดอนุญาต</li><li>กลับมากด “ส่งแจ้งเตือนทดสอบ” อีกครั้ง</li></ol>` : ''}
+      <details class="small mb-2" ${h.url ? '' : 'open'}><summary>${h.url ? 'ถ้ายังไม่ได้ ให้ทำผ่านหน้า Apps Script (แนะนำใช้คอมพิวเตอร์)' : 'ทำผ่านหน้า Apps Script (แนะนำใช้คอมพิวเตอร์)'}</summary>
+        <ol class="push-steps"><li>เปิดหน้า Apps Script แล้วเลือกไฟล์ <b>Push</b></li><li>ช่องเลือกฟังก์ชันด้านบน เลือก <b>authorizePush</b> แล้วกด <b>เรียกใช้</b></li><li>กด <b>ตรวจสอบสิทธิ์</b> เลือกบัญชี ติ๊กให้ครบทุกข้อ แล้วกดอนุญาต</li></ol>${link(h.editor, 'btn-ghost btn-sm', 'เปิดหน้า Apps Script')}</details>
+      ${link(h.url, '', 'เปิดหน้าอนุญาต')}`);
+  }
+
   /* การ์ดในหน้าโปรไฟล์ */
   const TEXT = {
     on: ['tone-good', 'เปิดอยู่', 'เครื่องนี้จะได้รับแจ้งเตือนทันทีแม้ไม่ได้เปิดแอป เช่น แลกเวรสำเร็จ งานเพิ่มเติม เวรของวันนี้'],
@@ -70,14 +87,14 @@
           const a = b.dataset.push;
           if (a === 'on') { await enable(); U.toast('เปิดแจ้งเตือนแล้ว'); }
           if (a === 'off') { await disable(); U.toast('ปิดแจ้งเตือนในเครื่องนี้แล้ว'); }
-          if (a === 'test') { const r = await S.rpc('pushTest'); U.toast(r.sent ? 'ส่งแล้ว — รอสักครู่ แจ้งเตือนจะขึ้นบนเครื่อง' : 'ส่งไม่สำเร็จ' + (r.error ? ' (ระบบยังไม่ได้เปิดสิทธิ์ส่งแจ้งเตือน)' : ''), !r.sent); }
+          if (a === 'test') tested(await S.rpc('pushTest'));
         } catch (e) { U.toast(e.message || String(e), true); }
         paint();
       });
     };
     paint();
   }
-  window.PushUI = { card, state, enable, disable };
+  window.PushUI = { tested, card, state, enable, disable };
   if (!PWA) return;
 
   /* ออกจากระบบ: บอก server ให้หยุดส่งไปเครื่องนี้ (ส่ง endpoint ไปพร้อมคำสั่ง logout) */

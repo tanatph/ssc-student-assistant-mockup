@@ -1097,3 +1097,6 @@ details.card summary { cursor: pointer; }
 .pdf-view { display: grid; gap: 12px; max-height: 52vh; overflow: auto; padding: 12px; border-radius: var(--radius-sm); background: #E9EBEE; min-height: 180px; }
 .pdf-view canvas { width: 100%; height: auto; display: block; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.12), 0 4px 14px rgba(16,24,40,.12); }
 @media (max-width: 640px) { .pdf-modal .modal { padding: 16px; } .pdf-view { padding: 8px; min-height: 120px; } }
+
+.push-steps { margin: 8px 0 14px; padding-left: 1.3em; display: grid; gap: 6px; }
+.push-steps + .btn { margin-bottom: 6px; }
