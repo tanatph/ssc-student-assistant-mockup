@@ -1,8 +1,8 @@
 /* CORE: ตารางเวรนักวิทยาศาสตร์การกีฬา (พี่ ๆ นักวิทย์)
    เหมือนตารางเวรนิสิต แต่ไม่ระบุจุดปฏิบัติงาน เพราะดูแลทุกพื้นที่ · ใช้วันหยุดชุดเดียวกัน
    ตั้งได้ว่าใครไม่สะดวกวันไหน: ประจำสัปดาห์ (offDays) หรือเฉพาะวันที่ (offDates)
-   ข้อมูล: work.sci = { shifts, members } · work.sciRoster['YYYY-MM'] = { status, shifts: [{ id, date, shift, who }] } — เห็นเฉพาะเจ้าหน้าที่ */
-defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generateSciRoster', 'setSciDuty', 'addSciDuty', 'removeSciDuty', 'confirmSciRoster', 'unlockSciRoster'], function (S, ctx, api) {
+   ข้อมูล: work.sci = { shifts, members, others } · work.sciRoster['YYYY-MM'] = { status, shifts: [{ id, date, shift, who }] } — เห็นเฉพาะเจ้าหน้าที่ */
+defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'saveSciContact', 'removeSciContact', 'generateSciRoster', 'setSciDuty', 'addSciDuty', 'removeSciDuty', 'confirmSciRoster', 'unlockSciRoster'], function (S, ctx, api) {
   const U = CoreUtil, need = U.need;
   const W = () => ctx.db().work;
   const cfg = () => { const c = (W().sci ||= {}); c.members ||= []; return c; };
@@ -64,8 +64,35 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
       const u = ctx.db().users.find(x => x.id === m.userId); if (!u) return m.snap || 'ไม่พบชื่อ';
       const n = S.chatName(u.id); return n === 'พี่แอดมิน' ? u.name || n : n;
     },
+    /* ชื่อจริงสำหรับเอกสาร: ผูกบัญชี = ชื่อในบัญชี · ไม่ผูก = ชื่อที่พิมพ์ไว้ (ตัดคำว่า พี่) */
+    sciRealName(id) {
+      const m = find(id), u = m && m.userId && ctx.db().users.find(x => x.id === m.userId);
+      return U.nameParts((u && u.name) || (m && m.snap) || S.sciName(id))[0] || S.sciName(id);
+    },
     /* เบอร์ติดต่อเวลาเกิดเหตุ (แสดงในไฟล์ PDF ตารางเวร) — นิสิตช่วยงานได้รับเฉพาะ contacts ที่เซิร์ฟเวอร์ตัดมาให้ ไม่เห็นวันที่ไม่สะดวกหรือหมายเหตุ */
-    sciContacts: () => (W().sci && W().sci.contacts) || S.sciActive().filter(m => m.phone).map(m => ({ id: m.id, name: S.sciName(m.id), phone: m.phone })),
+    sciContacts: () => (W().sci && W().sci.contacts) || (() => {
+      const duty = S.sciActive().filter(m => m.phone).map(m => ({ id: m.id, name: S.sciRealName(m.id), phone: m.phone }));
+      return S.sciOthers().filter(c => !duty.some(d => d.phone === c.phone)).map(c => ({ id: c.id, name: U.nameParts(c.name)[0] ? U.nameParts(c.name).join(' ').trim() : c.name, phone: c.phone, role: c.role })).concat(duty);
+    })(),
+    /* เบอร์ติดต่ออื่นที่ไม่อยู่เวร เช่น หัวหน้างาน — ขึ้นในไฟล์ PDF แต่ไม่ถูกจัดเวร */
+    sciOthers: () => cfg().others || [],
+    saveSciContact(p) {
+      needAdmin();
+      need(p && typeof p === 'object', 'ข้อมูลไม่ถูกต้อง');
+      const c = cfg(), list = (c.others ||= []), old = p.id ? list.find(x => x.id === p.id) : null;
+      need(!p.id || old, 'ไม่พบเบอร์ติดต่อนี้');
+      const tidy = (s, n) => String(s || '').trim().replace(/\s+/g, ' ').slice(0, n);
+      const rec = { name: tidy(p.name, 40), role: tidy(p.role, 30), phone: String(p.phone || '').replace(/[-\s]/g, '') };
+      need(rec.name.length >= 2, 'กรุณาใส่ชื่อ');
+      need(/^0\d{8,9}$/.test(rec.phone), 'เบอร์โทรศัพท์ไม่ถูกต้อง (9–10 หลัก ขึ้นต้นด้วย 0)');
+      need(!list.some(x => x !== old && x.phone === rec.phone), 'มีเบอร์นี้อยู่แล้ว');
+      if (old) return Object.assign(old, rec);
+      need(list.length < 5, 'เพิ่มได้ไม่เกิน 5 เบอร์');
+      const add = Object.assign({ id: ctx.uid() }, rec);
+      list.push(add);
+      return add;
+    },
+    removeSciContact(id) { needAdmin(); const c = cfg(); need((c.others || []).some(x => x.id === id), 'ไม่พบเบอร์ติดต่อนี้'); c.others = c.others.filter(x => x.id !== id); },
     sciMine: (userId) => (cfg().members.find(m => m.userId === userId && !m.removed) || {}).id || null,
     /* เหตุผลที่อยู่เวรวันนั้นไม่ได้ ('' = สะดวก) */
     sciOff(id, date) {

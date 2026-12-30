@@ -59,15 +59,26 @@
   /* แถบเบอร์ติดต่อนักวิทย์ (เหนือคำอธิบายสี) → คืนค่าขอบบนของแถบ = ที่เหลือให้ตาราง */
   function contacts(g, p, draw) {
     const list = p.contacts || [], floor = H - 50; if (!list.length) return floor;
-    const label = 172, room = W - M * 2 - label - 12;
-    const { size, iw, per, rows } = [18, 17, 16, 15, 14].map(size => { font(g, size, 600); const iw = Math.max(...list.map(c => g.measureText(c.name).width + 8 + g.measureText(T.phoneTh(c.phone)).width)) + 18, per = Math.max(1, Math.floor((room + 18) / iw)); return { size, iw, per, rows: Math.ceil(list.length / per) }; }).sort((a, b) => a.rows - b.rows || b.size - a.size)[0];
-    const rh = size + 9, h = Math.max(38, rows * rh + 10), top = floor - h;
+    /* ช่องกว้างเท่ากัน: ชื่ออยู่บน เบอร์ตัวใหญ่อยู่ล่าง · เกิน 6 คนแบ่งเป็นหลายแถวเท่า ๆ กัน */
+    const label = 164, rows = Math.ceil(list.length / 6), per = Math.ceil(list.length / rows), rh = rows > 1 ? 40 : 48, h = rows * rh, top = floor - h;
     if (!draw) return top - 7;
-    box(g, M, top, W - M * 2, h, 9, C.red50, C.red100);
-    g.save(); box(g, M, top, W - M * 2, h, 9); g.clip(); g.fillStyle = C.red; g.fillRect(M, top, label - 8, h); g.restore();
-    text(g, 'เกิดเหตุ โทรหา', M + (label - 8) / 2, top + h / 2 - 2, { size: 13.5, weight: 600, fam: HEAD, color: '#fff', align: 'center' });
-    text(g, 'นักวิทยาศาสตร์การกีฬา', M + (label - 8) / 2, top + h / 2 + 13, { size: 12, weight: 600, color: '#fff', align: 'center' });
-    list.forEach((c, i) => { const x = M + label + 6 + (i % per) * iw, y = top + (h - rows * rh) / 2 + Math.floor(i / per) * rh + rh / 2 + size * .36, n = text(g, c.name, x, y, { size, weight: 600 }); text(g, T.phoneTh(c.phone), x + n + 8, y, { size, weight: 600, color: C.redD }); });
+    const x0 = M + label, cw = (W - M * 2 - label) / per, mid = M + label / 2;
+    font(g, 100, 700, HEAD); const big = Math.min(rows > 1 ? 18 : 20.5, (cw - 16) / Math.max(...list.map(c => g.measureText(T.phoneTh(c.phone)).width)) * 100);   // เบอร์ต้องเห็นครบทุกหลัก
+    g.save(); box(g, M, top, W - M * 2, h, 10, '#fff'); g.clip();
+    g.fillStyle = C.red50; g.fillRect(x0, top, W, h);
+    const gr = g.createLinearGradient(M, 0, x0, 0); gr.addColorStop(0, C.red); gr.addColorStop(1, C.redD); g.fillStyle = gr; g.fillRect(M, top, label, h);
+    text(g, 'เกิดเหตุ โทรหา', mid, top + h / 2 - 2, { size: 17, weight: 700, fam: HEAD, color: '#fff', align: 'center' });
+    text(g, 'นักวิทยาศาสตร์การกีฬา', mid, top + h / 2 + 15, { size: 12.5, weight: 600, color: '#fff', align: 'center' });
+    list.forEach((c, i) => {
+      const col = i % per, x = x0 + col * cw, y = top + Math.floor(i / per) * rh, cx = x + cw / 2;
+      if (col) { g.fillStyle = C.red100; g.fillRect(x, y + 8, 1, rh - 16); }
+      font(g, 11.5, 400); const role = c.role ? fit(g, c.role, cw * .45) : '', rw = role ? g.measureText(role).width + 6 : 0;
+      font(g, 14.5, 600); const name = fit(g, c.name, cw - 14 - rw), nw = g.measureText(name).width, left = cx - (nw + rw) / 2;
+      text(g, name, left, y + rh * .39, { size: 14.5, weight: 600 });
+      if (role) text(g, role, left + nw + 6, y + rh * .39, { size: 11.5, color: C.ink2 });
+      text(g, T.phoneTh(c.phone), cx, y + rh * .84, { size: big, weight: 700, fam: HEAD, color: C.redD, align: 'center' });
+    });
+    g.restore(); box(g, M, top, W - M * 2, h, 10, null, C.red100);
     return top - 7;
   }
   function watermark(g) {
@@ -134,10 +145,11 @@
     let tx = x + 8, right = x + w - 4;
     if (multi && id !== 'duo') { locBadge(g, s.loc, tx - 1, y + (ch - L.b + 4) / 2, L.b - 4); tx += L.b; }
     if (id === 'line' || id === 'tel') right -= text(g, multi ? T.locShort(s.loc) : p.shiftName(s.shift), right - 1, base, { size: fs * .75, color: multi ? C.ink2 : tone.fg, align: 'right' }) + 5;
-    /* ชื่อยาวกว่าช่อง: ย่อเฉพาะชื่อนั้นก่อน แล้วค่อยตัดท้าย */
+    /* ชื่อยาวกว่าช่อง: ย่อเฉพาะชื่อนั้น → บีบตัวอักษรให้แคบลง → ตัดท้ายเป็นทางสุดท้าย */
     const name = s.name ? (s.swapped ? '⇄ ' : '') + s.name : 'ว่าง'; font(g, fs, 600);
-    const size = Math.max(10, Math.min(fs, fs * (right - tx) / g.measureText(name).width));
-    text(g, name, tx, base, { size, weight: s.name ? 600 : 400, color: s.name ? C.ink : C.muted, max: right - tx + .5 });
+    const room = right - tx, size = Math.max(Math.min(fs, 11), Math.min(fs, fs * room / g.measureText(name).width));
+    font(g, size, 600); const sx = Math.max(.68, Math.min(1, room / g.measureText(name).width));
+    g.save(); g.translate(tx, base); g.scale(sx, 1); text(g, name, 0, 0, { size, weight: s.name ? 600 : 400, color: s.name ? C.ink : C.muted, max: room / sx + .5 }); g.restore();
     if (id === 'duo') text(g, multi ? T.locShort(s.loc) : p.shiftName(s.shift), tx, y + ch * .86, { size: Math.min(L.cols > 1 ? 12.5 : 15, ch * .34), weight: 600, color: multi ? LOC[s.loc] || C.ink2 : tone.fg, max: right - tx });
     else if (two) text(g, 'โทร ' + T.phoneTh(s.phone), tx, y + ch * .85, { size: Math.min(15, ch * .34), weight: 600, color: C.redD, max: x + w - 4 - tx });
   }
@@ -219,13 +231,21 @@
 
   const noPhone = () => S.sciActive().filter(m => !m.phone).map(m => S.sciName(m.id));
 
+  /* ชื่อจริงของนิสิต · ชื่อซ้ำกันในหน้าเดียว → เติมอักษรแรกของนามสกุล */
+  const realNames = (ids) => {
+    const out = {}, uniq = [...new Set(ids.filter(Boolean))];
+    uniq.forEach(id => { const n = S.realName(id), same = uniq.some(x => x !== id && S.realName(x) === n), last = S.realName(id, true).slice(n.length).trim().replace(/^[เแโใไ]/, ''); out[id] = same && last ? `${n} ${last.charAt(0)}.` : n; });
+    return out;
+  };
+
   function staff(ym, { pos, admin, mine } = {}) {
     const r = S.roster(ym); if (!r || (!admin && r.status !== 'confirmed')) return U.toast('ยังไม่มีตารางเวรที่ยืนยันแล้ว', true);
     const swapped = S.swappedShiftIds(), me = S.currentUser().id;
     const page = (p, only) => {
       const list = r.shifts.filter(s => s.position === p && (only ? s.userId === me : admin || s.userId)).sort((a, b) => S.shiftOrder(a) - S.shiftOrder(b));
-      const items = list.map(s => ({ date: s.date, shift: S.shiftDef(s).id, loc: s.location, who: s.userId, name: only ? `${S.shiftDef(s).name} ${S.shiftDef(s).start}` : s.userId ? S.chatName(s.userId) : '', swapped: swapped.has(s.id) }));
-      return { ym, mine: !!only, title: only ? `ตารางเวรของ ${S.chatName(me)}` : 'ตารางเวรนิสิตช่วยงาน', sub: `ฝ่าย${T.posTh(p)} · ศูนย์กีฬาสิรินธร มศว`, draft: r.status === 'draft', confirmedAt: r.confirmedAt, items, contacts: S.sciContacts(),
+      const names = realNames(list.map(s => s.userId));
+      const items = list.map(s => ({ date: s.date, shift: S.shiftDef(s).id, loc: s.location, who: s.userId, name: only ? `${S.shiftDef(s).name} ${S.shiftDef(s).start}` : s.userId ? names[s.userId] : '', swapped: swapped.has(s.id) }));
+      return { ym, mine: !!only, title: only ? `ตารางเวรของ ${S.realName(me, true)}` : 'ตารางเวรนิสิตช่วยงาน', sub: `ฝ่าย${T.posTh(p)} · ศูนย์กีฬาสิรินธร มศว`, draft: r.status === 'draft', confirmedAt: r.confirmedAt, items, contacts: S.sciContacts(),
         shifts: S.shiftDefs().filter(d => items.some(i => i.shift === d.id)), locs: LOCATIONS.map(l => l.id).filter(l => items.some(i => i.loc === l)), shiftName: (id) => S.shiftDef(id).name, isOn: (d) => S.isWorkDay(d) };
     };
     const own = !admin && S.posOfUser(me) === pos;
@@ -243,7 +263,7 @@
   function sci(ym) {
     const r = S.sciRoster(ym); if (!r) return U.toast('ยังไม่มีตารางเวรเดือนนี้', true);
     const defs = S.sciShifts(), ord = (s) => defs.findIndex(d => d.id === s.shift);
-    const items = r.shifts.slice().sort((a, b) => ord(a) - ord(b)).map(s => ({ date: s.date, shift: s.shift, who: s.who, name: s.who ? S.sciName(s.who) : '', phone: s.who && (S.sciMember(s.who) || {}).phone || '' }));
+    const items = r.shifts.slice().sort((a, b) => ord(a) - ord(b)).map(s => ({ date: s.date, shift: s.shift, who: s.who, name: s.who ? S.sciRealName(s.who) : '', phone: s.who && (S.sciMember(s.who) || {}).phone || '' }));
     const page = { ym, title: 'ตารางเวรนักวิทยาศาสตร์การกีฬา', sub: 'ดูแลทุกพื้นที่ · ศูนย์กีฬาสิรินธร มศว', draft: r.status === 'draft', confirmedAt: r.confirmedAt, items, contacts: S.sciContacts(), locs: [],
       shifts: defs.filter(d => items.some(i => i.shift === d.id)), shiftName: (id) => S.sciShift(id).name, isOn: (d) => S.sciNeeds(d).length > 0 };
     dialog({ heading: `ตารางเวรนักวิทย์ ${T.thMonth(ym)}`, missing: noPhone(),

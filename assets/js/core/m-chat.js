@@ -22,6 +22,11 @@ defineCoreModule(['sendMessage', 'deleteMessage', 'pinMessage', 'setLocked', 'ma
     room: (roomId) => db().chats[roomId],
     messages: (roomId) => db().chats[roomId].messages,
     members: (roomId) => db().users.filter(u => S.canChat(u, roomId)),
+    /* ชื่อจริง (ใช้ในเอกสาร เช่น PDF ตารางเวร) — ไม่มีชื่อจริงในระบบ → ใช้ชื่อที่แสดงในแอป */
+    realName(userId, full) {
+      const u = db().users.find(x => x.id === userId), [first, last] = CoreUtil.nameParts(S.appOfUser(userId)?.profile.fullName || (u && u.role === 'admin' && u.name) || '');
+      return first ? (full && last ? `${first} ${last}` : first) : S.chatName(userId);
+    },
     chatName(userId) {
       const u = db().users.find(x => x.id === userId);
       if (!u) return 'ผู้ใช้';

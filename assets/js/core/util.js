@@ -60,6 +60,8 @@ var CoreUtil = (function () {
     euclid(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2; return Math.sqrt(s); },
     need(cond, msg) { if (!cond) throw new Error(msg); },
     locName: (id) => (LOCATIONS.find(l => l.id === id) || {}).name || id,
+    /* ชื่อจริงไม่มีคำนำหน้า/พี่ → [ชื่อ, นามสกุล] */
+    nameParts: (s) => { const [first = '', ...rest] = String(s || '').trim().replace(/^(นางสาว|นาย|นาง|น\.ส\.|พี่|ดร\.|ผศ\.|รศ\.)\s*/, '').trim().split(/\s+/); return [first, rest.join(' ')]; },
     phoneTh: (p) => { p = String(p || ''); return p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p.length === 9 ? `${p.slice(0, 2)}-${p.slice(2, 5)}-${p.slice(5)}` : p; },
     locShort: (id) => (LOCATIONS.find(l => l.id === id) || {}).short || id,
     posTh: (id) => id === 'job' ? 'งานเพิ่มเติม' : ((POSITIONS.find(p => p.id === id) || {}).th || id)

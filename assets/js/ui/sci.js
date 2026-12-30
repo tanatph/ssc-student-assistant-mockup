@@ -120,6 +120,12 @@
             ${O.chips(m)}${U.icon('edit')}</button>`).join('') || `<div class="empty">${U.icon('users')}<p>ยังไม่มีรายชื่อ กด “+ เพิ่มรายชื่อ” เพื่อเริ่มต้น</p></div>`}</div>
         ${list.length ? '<p class="small muted mt-1 mb-0"><i class="sci-key"></i> = ไม่สะดวกทุกสัปดาห์</p>' : ''}
       </div>
+      <div class="card mb-2">
+        <div class="flex between mb-1"><h3 class="mb-0">เบอร์ติดต่ออื่น (ไม่อยู่เวร)</h3><button class="btn btn-ghost btn-sm" id="sciTelAdd">+ เพิ่มเบอร์</button></div>
+        <p class="small muted">เช่น หัวหน้างาน — แสดงในไฟล์ PDF ตารางเวรคู่กับเบอร์พี่ ๆ นักวิทย์ แต่ระบบไม่จัดเวรให้</p>
+        <div class="sci-list">${S.sciOthers().map(c => `<button type="button" class="sci-row" data-tel="${c.id}"><span class="av" style="--s:38px;--h:${hue(c.name)}" aria-hidden="true">${U.esc((c.name.replace(/^พี่\s*/, '').replace(/^[เแโใไ]/, '') || '?').charAt(0))}</span>
+            <span class="sci-who"><b>${U.esc(c.name)}</b>${c.role ? ` <span class="badge tone-neutral">${U.esc(c.role)}</span>` : ''}<small class="muted">โทร ${T.phoneTh(c.phone)}</small></span><span></span>${U.icon('edit')}</button>`).join('') || '<p class="small muted mb-0">ยังไม่มี</p>'}</div>
+      </div>
       <form class="card" id="sciShiftForm"><h3>กะและจำนวนคนต่อวัน</h3>
         <p class="small muted">ใส่ 0 ในวันที่ไม่ต้องมีเวร · วันหยุดใช้ชุดเดียวกับตารางนิสิต · มีผลกับตารางที่สร้างใหม่</p>
         ${shifts.map((d, i) => `<fieldset class="sci-shift" data-i="${i}"><legend>${tag(d)} <label><input type="checkbox" name="on" ${d.on !== false ? 'checked' : ''}> ใช้กะนี้</label></legend>
@@ -130,6 +136,8 @@
         <button class="btn">บันทึกกะและจำนวนคน</button></form>`;
     const again = () => settings(main), f = U.$('#sciShiftForm', main);
     U.$('#sciAdd', main).onclick = () => memberDialog(null, again);
+    U.$('#sciTelAdd', main).onclick = () => contactDialog(null, again);
+    U.$$('[data-tel]', main).forEach(b => b.onclick = () => contactDialog(S.sciOthers().find(c => c.id === b.dataset.tel), again));
     U.$$('[data-edit]', main).forEach(b => b.onclick = () => memberDialog(b.dataset.edit, again));
     f.onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; const c = b.closest('[data-wd]'), d = shifts[+b.closest('[data-i]').dataset.i], wd = +c.dataset.wd; d.need[wd] = Math.max(0, Math.min(5, d.need[wd] + +b.dataset.n)); U.$('b', c).textContent = d.need[wd]; c.classList.toggle('on', d.need[wd] > 0); };
     f.onsubmit = (e) => {
@@ -170,6 +178,20 @@
       if (old) U.$('#sciDel', m).onclick = () => { if (confirm(`เอา${S.sciName(id)}ออกจากรายชื่อ? เวรตั้งแต่วันนี้เป็นต้นไปจะกลายเป็นช่องว่าง (เวรที่ผ่านมาแล้วยังอยู่)`) && attempt(() => S.removeSciMember(id))) { m.remove(); U.toast('เอาออกจากรายชื่อแล้ว'); onSaved(); } };
     };
     render();
+  }
+
+  /* เพิ่ม/แก้ไขเบอร์ของคนที่ไม่อยู่เวร */
+  function contactDialog(old, onSaved) {
+    const c = old || { name: '', role: '', phone: '' }, m = U.modal(`
+      <div class="flex between mb-1"><h3 class="mb-0">${old ? U.esc(c.name) : 'เพิ่มเบอร์ติดต่อ'}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
+      <form id="telForm">
+        <div class="field"><label for="telName">ชื่อ</label><input class="input" id="telName" maxlength="40" required value="${U.esc(c.name)}"></div>
+        <div class="field"><label for="telRole">หน้าที่ (ถ้ามี)</label><input class="input" id="telRole" maxlength="30" value="${U.esc(c.role)}" placeholder="เช่น หัวหน้างาน"></div>
+        <div class="field"><label for="telNo">เบอร์โทร</label><input class="input" id="telNo" type="tel" inputmode="tel" maxlength="14" required value="${U.esc(T.phoneTh(c.phone))}" placeholder="08x-xxx-xxxx"></div>
+        <div class="flex between"><button class="btn">บันทึก</button>${old ? `<button type="button" class="btn btn-ghost btn-sm" id="telDel">${U.icon('trash')} ลบเบอร์นี้</button>` : ''}</div>
+      </form>`);
+    U.$('#telForm', m).onsubmit = (e) => { e.preventDefault(); if (attempt(() => S.saveSciContact({ id: old ? old.id : undefined, name: U.$('#telName', m).value, role: U.$('#telRole', m).value, phone: U.$('#telNo', m).value }))) { m.remove(); U.toast('บันทึกแล้ว'); onSaved(); } };
+    if (old) U.$('#telDel', m).onclick = () => { if (confirm(`ลบเบอร์ของ${c.name}?`) && attempt(() => S.removeSciContact(old.id))) { m.remove(); U.toast('ลบแล้ว'); onSaved(); } };
   }
 
   EXT.adminTabs.splice(EXT.adminTabs.findIndex(t => t.id === 'roster') + 1, 0, { id: 'sci', label: 'เวรนักวิทย์', icon: 'dumbbell', view });
