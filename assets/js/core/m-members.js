@@ -47,6 +47,7 @@ defineCoreModule(['deleteMember'], function (S, ctx, api) {
 
       /* --- ทั้ง 2 แบบ --- */
       delete (w.faces || {})[uid];
+      delete (w.staffOff || {})[uid];   // วันที่ไม่สะดวก
       w.notifications = (w.notifications || []).filter(n => n.userId !== uid);
       w.exits = (w.exits || []).filter(e => !(e.userId === uid && (mode === 'purge' || e.status === 'pending')));
       // เวร: ฉบับร่างทั้งหมด + ตารางที่ยืนยันแล้วตั้งแต่วันนี้ (purge = ทุกวัน)

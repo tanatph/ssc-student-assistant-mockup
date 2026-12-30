@@ -1,11 +1,9 @@
 /* หน้าแอดมิน: ตารางเวรนักวิทยาศาสตร์การกีฬา (พี่ ๆ นักวิทย์) — ดูแลทุกพื้นที่ จึงไม่มีจุดปฏิบัติงาน
    #/admin/sci/YYYY-MM = ตารางเดือน · #/admin/sci/settings = รายชื่อ วันที่ไม่สะดวก และกะ */
 (function () {
-  const U = window.UI, S = window.Store, T = S.util, W = window.WorkUI;
-  const WD = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'], WDL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'], ORDER = [1, 2, 3, 4, 5, 6, 0];
+  const U = window.UI, S = window.Store, T = S.util, W = window.WorkUI, O = window.OffUI, { WD, WDL, ORDER } = O;
   const BASE = '#/admin/sci';
   const tag = (d) => `<i class="sh-tag sh-${d.id}">${U.esc(d.name.replace('กะ', ''))}</i>`;
-  const short = (d) => T.thDate(d, { day: 'numeric', month: 'short' });
   const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
   /* รูปโปรไฟล์: มีบัญชี = รูปจริง · เพิ่มแค่ชื่อ = ตัวอักษรแรก */
   const face = (id, size, cls = '') => {
@@ -13,8 +11,7 @@
     return m && m.userId ? U.avatar(m.userId, size, cls) : `<span class="av ${cls}" style="--s:${size}px;--h:${hue(n)}" aria-hidden="true">${U.esc((n.replace(/^พี่\s*/, '').replace(/^[เแโใไ]/, '') || '?').charAt(0))}</span>`;
   };
   const attempt = (fn) => { try { fn(); return true; } catch (e) { U.toast(e.message, true); return false; } };
-  const offText = (m) => [(m.offDays || []).length ? 'ทุกวัน' + ORDER.filter(d => m.offDays.includes(d)).map(d => WDL[d]).join(' ') : '', ...upcoming(m).slice(0, 4).map(short), upcoming(m).length > 4 ? `และอีก ${upcoming(m).length - 4} วัน` : ''].filter(Boolean).join(' · ');
-  const upcoming = (m) => (m.offDates || []).filter(d => d >= T.dateKey());
+  const offText = O.text;
 
   /* ---------- ตารางเดือน ---------- */
   function view(main, seg) {
@@ -118,7 +115,7 @@
         <p class="small muted">กดที่ชื่อเพื่อเลือกวันที่ไม่สะดวก — ระบบจะไม่จัดเวรให้ในวันนั้น · เห็นเฉพาะเจ้าหน้าที่</p>
         <div class="sci-list">${list.map(m => `<button type="button" class="sci-row ${m.active === false ? 'paused' : ''}" data-edit="${m.id}">${face(m.id, 38)}
             <span class="sci-who"><b>${U.esc(S.sciName(m.id))}</b>${m.active === false ? ' <span class="badge tone-neutral">พักเวร</span>' : S.sciBlocked(m.id) ? ' <span class="badge tone-warn">บัญชีถูกระงับ</span>' : ''}<small class="muted">${m.userId ? 'ได้รับแจ้งเตือนผ่านบัญชีเจ้าหน้าที่' : 'ไม่ได้ผูกบัญชี จึงไม่ได้รับแจ้งเตือน'}${m.note ? ' · ' + U.esc(m.note) : ''}</small></span>
-            <span class="sci-days" aria-label="ไม่สะดวก ${U.esc(offText(m)) || 'ไม่มี'}">${ORDER.map(d => `<i class="${m.offDays.includes(d) ? 'no' : ''}">${WD[d]}</i>`).join('')}${upcoming(m).length ? `<small>ไม่สะดวก ${upcoming(m).slice(0, 3).map(short).join(', ')}${upcoming(m).length > 3 ? ` และอีก ${upcoming(m).length - 3} วัน` : ''}</small>` : ''}</span>${U.icon('edit')}</button>`).join('') || `<div class="empty">${U.icon('users')}<p>ยังไม่มีรายชื่อ กด “+ เพิ่มรายชื่อ” เพื่อเริ่มต้น</p></div>`}</div>
+            ${O.chips(m)}${U.icon('edit')}</button>`).join('') || `<div class="empty">${U.icon('users')}<p>ยังไม่มีรายชื่อ กด “+ เพิ่มรายชื่อ” เพื่อเริ่มต้น</p></div>`}</div>
         ${list.length ? '<p class="small muted mt-1 mb-0"><i class="sci-key"></i> = ไม่สะดวกทุกสัปดาห์</p>' : ''}
       </div>
       <form class="card" id="sciShiftForm"><h3>กะและจำนวนคนต่อวัน</h3>
@@ -147,36 +144,24 @@
     const taken = new Set(S.sciMembers().filter(x => x.id !== id).map(x => x.userId)), acc = S.officers().filter(u => (u.role === 'admin' && !taken.has(u.id) && !S.sciExempt(u)) || (old && u.id === old.userId));
     const keep = () => { const f = U.$('#sciForm', m); if (!f) return; if (f.userId) st.userId = f.userId.value; if (f.name && f.name.value !== undefined && U.$('#sciName', m)) st.name = U.$('#sciName', m).value; st.note = f.note.value; if (f.active) st.active = f.active.checked; };
     const render = () => {
-      const today = T.dateKey(), up = st.offDates.filter(d => d >= today).sort();
       U.$('.modal', m).innerHTML = `
         <div class="flex between mb-1"><h3 class="mb-0">${old ? U.esc(S.sciName(id)) : 'เพิ่มรายชื่อนักวิทย์'}</h3><button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
         <form id="sciForm">
           <div class="field"><label for="sciAcc">บัญชีเจ้าหน้าที่</label><select class="input" id="sciAcc" name="userId"><option value="">ไม่ผูกบัญชี — ใส่ชื่อเอง</option>${acc.map(u => `<option value="${u.id}" ${st.userId === u.id ? 'selected' : ''}>${U.esc(u.name || S.chatName(u.id))}${u.title ? ' · ' + U.esc(u.title) : ''}</option>`).join('')}</select><span class="hint">ผูกบัญชีแล้วจะได้รับแจ้งเตือนเวรทางแอปและอีเมล · หัวหน้างานและผู้บริหารไม่ต้องอยู่เวร จึงไม่มีในรายการ</span></div>
           <div class="field"><label for="sciName">ชื่อที่แสดงในตาราง${st.userId ? ' (เว้นว่างได้)' : ''}</label><input class="input" id="sciName" name="name" maxlength="40" value="${U.esc(st.name)}" placeholder="${st.userId ? U.esc(S.chatName(st.userId)) : 'เช่น พี่นัท'}" ${st.userId ? '' : 'required'}></div>
-          <span class="label">ไม่สะดวกทุกสัปดาห์ในวัน</span>
-          <div class="shd-days mb-2" role="group" aria-label="ไม่สะดวกทุกสัปดาห์ในวัน">${ORDER.map(d => `<label class="shd-day ${d === 0 || d === 6 ? 'we' : ''}"><input type="checkbox" data-wd="${d}" ${st.offDays.includes(d) ? 'checked' : ''}><span title="${WDL[d]}">${WD[d]}</span></label>`).join('')}</div>
-          <span class="label">ไม่สะดวกเฉพาะวันที่ (แตะเลือกได้หลายวัน)</span>
-          <div class="hol-pick">
-            <div class="flex between mb-1"><button type="button" class="btn btn-ghost btn-icon btn-sm" data-pm="-1" aria-label="เดือนก่อน">${U.icon('back')}</button><b>${T.thMonth(st.pm)}</b><button type="button" class="btn btn-ghost btn-icon btn-sm" data-pm="1" aria-label="เดือนถัดไป">${U.icon('arrow')}</button></div>
-            <div class="hol-pick-grid">${WD.map(d => `<span class="hol-pick-h">${d}</span>`).join('')}${'<span></span>'.repeat(T.weekday(st.pm + '-01'))}${T.monthDates(st.pm).map(d => { const on = st.offDates.includes(d), wk = st.offDays.includes(T.weekday(d)); return `<button type="button" class="hol-pick-d ${on ? 'on' : ''} ${wk ? 'sci-wk' : ''} ${d < today ? 'off' : ''}" data-pick="${d}" aria-pressed="${on}" aria-label="${T.thDate(d)}${wk ? ' ไม่สะดวกทุกสัปดาห์' : ''}">${+d.slice(8)}</button>`; }).join('')}</div>
-            <div class="hol-pick-legend small muted"><span><i class="lg on"></i>ไม่สะดวกวันนั้น</span><span><i class="lg sci-wk"></i>ไม่สะดวกทุกสัปดาห์</span></div>
-            ${up.length ? `<div class="hol-picked">${up.map(d => `<button type="button" class="chip" data-pick="${d}" aria-label="เอา ${short(d)} ออก">${short(d)} ${U.icon('x')}</button>`).join('')}</div>` : ''}
-          </div>
+          ${O.fields(st)}
           <div class="field"><label for="sciNote">หมายเหตุ (ถ้ามี)</label><input class="input" id="sciNote" name="note" maxlength="120" value="${U.esc(st.note)}" placeholder="เช่น ติดสอนช่วงเย็นวันพุธ"></div>
           ${old ? `<label class="hol-skip small mb-2"><input type="checkbox" name="active" ${st.active ? 'checked' : ''}> อยู่เวร (ปิดเมื่อพักเวรชั่วคราว)</label>` : ''}
           <div class="flex between"><button class="btn">${old ? 'บันทึก' : 'เพิ่มรายชื่อ'}</button>${old ? `<button type="button" class="btn btn-ghost btn-sm" id="sciDel">${U.icon('trash')} เอาออกจากรายชื่อ</button>` : ''}</div>
         </form>`;
-      const redraw = () => { keep(); const y = U.$('.modal', m).scrollTop, y2 = m.scrollTop; render(); U.$('.modal', m).scrollTop = y; m.scrollTop = y2; };
+      const redraw = () => { keep(); O.keepScroll(m, render); };
+      O.bind(m, st, redraw);
       U.$('#sciAcc', m).onchange = redraw;
-      U.$$('[data-wd]', m).forEach(c => c.onchange = () => { const d = +c.dataset.wd; st.offDays = c.checked ? st.offDays.concat(d) : st.offDays.filter(x => x !== d); redraw(); U.$(`[data-wd="${d}"]`, m).focus(); });
-      U.$$('[data-pm]', m).forEach(b => b.onclick = () => { st.pm = T.addMonth(st.pm, +b.dataset.pm); redraw(); });
-      U.$$('[data-pick]', m).forEach(b => b.onclick = () => { const d = b.dataset.pick; st.offDates = st.offDates.includes(d) ? st.offDates.filter(x => x !== d) : st.offDates.concat(d); redraw(); });
       U.$('#sciForm', m).onsubmit = (e) => {
         e.preventDefault(); keep();
         if (!attempt(() => S.saveSciMember({ id: id || undefined, userId: st.userId || null, name: st.name, offDays: st.offDays, offDates: st.offDates, note: st.note, active: st.active }))) return;
         m.remove(); onSaved();
-        const hit = id ? S.sciClashes(id) : [];
-        U.toast(hit.length ? `บันทึกแล้ว · มีเวรตรงกับวันที่ไม่สะดวก ${hit.length} วัน (${hit.slice(0, 3).map(short).join(', ')}${hit.length > 3 ? ' …' : ''}) — เปลี่ยนคนได้ที่ตารางเวร` : 'บันทึกแล้ว');
+        U.toast(O.clashText(id ? S.sciClashes(id) : []));
       };
       if (old) U.$('#sciDel', m).onclick = () => { if (confirm(`เอา${S.sciName(id)}ออกจากรายชื่อ? เวรตั้งแต่วันนี้เป็นต้นไปจะกลายเป็นช่องว่าง (เวรที่ผ่านมาแล้วยังอยู่)`) && attempt(() => S.removeSciMember(id))) { m.remove(); U.toast('เอาออกจากรายชื่อแล้ว'); onSaved(); } };
     };

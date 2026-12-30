@@ -856,6 +856,7 @@
      แอดมิน: ตารางเวร
      ========================================================= */
   function adminRoster(main, seg) {
+    if (seg === 'off') return window.OffUI.view(main);   // วันที่นิสิตไม่สะดวก (แอดมินเท่านั้น)
     const ym = /^\d{4}-\d{2}$/.test(seg) ? seg : T.dateKey().slice(0, 7);
     const r = S.roster(ym);
     const pos = sessionStorage.getItem('roster-pos') || 'reception';
@@ -879,8 +880,10 @@
           ${r ? `<small class="muted">${r.shifts.filter(s => s.userId).length} เวร · ${issues.length ? `<span style="color:var(--amber)">พบ ${issues.length} จุดที่ควรตรวจ</span>` : 'ไม่พบปัญหา ✓'}</small>` : ''}</div>
         <div class="flex">
           <button class="btn btn-ghost btn-sm" id="holBtn">${U.icon('calendar')} วันหยุด${(() => { const n = S.holidays().filter(h => h.date.startsWith(ym)).length; return n ? ` <span class="badge tone-warn">${n}</span>` : ''; })()}</button>
+          <a class="btn btn-ghost btn-sm" id="offBtn" href="#/admin/roster/off">${U.icon('user')} วันที่ไม่สะดวก</a>
           <button class="btn btn-ghost btn-sm" id="staffBtn">${U.icon('users')} ตั้งจำนวนคน</button>
-          ${!r || draft ? `<button class="btn btn-ghost btn-sm" id="genBtn">${U.icon('settings')} ${r ? 'จัดเวรใหม่อัตโนมัติ' : 'สร้างตารางอัตโนมัติ'}</button>` : ''}
+          ${!r ? `<button class="btn btn-ghost btn-sm" id="genBtn">${U.icon('settings')} สร้างตารางอัตโนมัติ</button>` : ''}
+          ${draft ? `<button class="btn btn-ghost btn-sm" id="genPosBtn">${U.icon('settings')} จัดใหม่เฉพาะฝ่าย${posTh(pos)}</button><button class="btn btn-ghost btn-sm" id="genBtn">${U.icon('settings')} จัดใหม่ทุกฝ่าย</button>` : ''}
           ${draft ? `<button class="btn btn-sm" id="confirmBtn">${U.icon('check')} ยืนยันเวรและแจ้งนิสิต</button>` : ''}
           ${r && !draft ? `<button class="btn btn-ghost btn-sm" id="remindBtn">${U.icon('bell')} ส่งแจ้งเตือนเวรวันนี้</button><button class="btn btn-ghost btn-sm" id="unlockBtn">${U.icon('unlock')} ปลดล็อกเพื่อแก้ไข</button>` : ''}
         </div>
@@ -919,7 +922,8 @@
     U.$$('.cal-d[data-date]', main).forEach(c => { c.onclick = () => rosterDay(ym, c.dataset.date, pos, rerender); c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); c.click(); } }; });
     U.$('#staffBtn').onclick = () => staffingDialog(ym, pos, rerender);
     U.$('#holBtn').onclick = () => holidayDialog(ym, null, rerender);
-    U.$('#genBtn') && (U.$('#genBtn').onclick = () => { if (r && !confirm('จัดเวรใหม่ทั้งเดือน? การแก้ไขด้วยมือจะหายไป')) return; S.generateRoster(ym); U.toast('จัดเวรอัตโนมัติแล้ว ตรวจและแก้ไขได้ก่อนยืนยัน'); rerender(); });
+    U.$('#genBtn') && (U.$('#genBtn').onclick = () => { if (r && !confirm(`จัดเวรใหม่ทุกฝ่ายทั้งเดือน? การแก้ไขด้วยมือของทุกฝ่ายจะหายไป`)) return; S.generateRoster(ym); U.toast('จัดเวรอัตโนมัติแล้ว ตรวจและแก้ไขได้ก่อนยืนยัน'); rerender(); });
+    U.$('#genPosBtn') && (U.$('#genPosBtn').onclick = () => { if (!confirm(`จัดเวรฝ่าย${posTh(pos)}ใหม่ทั้งเดือน? การแก้ไขด้วยมือของฝ่ายนี้จะหายไป ส่วนฝ่ายอื่นไม่เปลี่ยน`)) return; try { S.generateRoster(ym, pos); U.toast(`จัดเวรฝ่าย${posTh(pos)}ใหม่แล้ว ฝ่ายอื่นคงเดิม`); } catch (e) { U.toast(e.message, true); } rerender(); });
     U.$('#confirmBtn') && (U.$('#confirmBtn').onclick = () => {
       const msg = issues.length ? `ยังมี ${issues.length} จุดที่ควรตรวจ ต้องการยืนยันเลยหรือไม่?` : `ยืนยันตารางเวร${T.thMonth(ym)}? ระบบจะแจ้งนิสิตช่วยงานทุกคนทางระบบและอีเมล`;
       if (!confirm(msg)) return;
@@ -945,8 +949,8 @@
       const work = S.isWorkDay(date), hol = S.holiday(date);
       const label = (a, s, loc) => {
         const busy = dayShifts.find(x => x.userId === a.userId && x !== s);
-        const same = pos === 'reception' && prevLoc(a.userId) === loc;
-        return `${S.chatName(a.userId)} · เดือนนี้ ${monthCount(a.userId)} เวร${busy ? ` · ⚠ มี${S.shiftDef(busy).name}แล้ววันนี้` : ''}${same ? ' · ↻ จุดเดิมเวรก่อน' : ''}`;
+        const same = pos === 'reception' && prevLoc(a.userId) === loc, off = S.staffOffReason(a.userId, date);
+        return `${S.chatName(a.userId)} · เดือนนี้ ${monthCount(a.userId)} เวร${busy ? ` · ⚠ มี${S.shiftDef(busy).name}แล้ววันนี้` : ''}${off ? ` · ⚠ ${off}` : ''}${same ? ' · ↻ จุดเดิมเวรก่อน' : ''}`;
       };
       const select = (s, loc, sh) => `<select class="input rd-sel" data-id="${s ? s.id : ''}" data-loc="${loc}" data-shift="${sh}"><option value="">— ว่าง —</option>${staff.map(a => `<option value="${a.userId}" ${s && s.userId === a.userId ? 'selected' : ''}>${U.esc(label(a, s, loc))}</option>`).join('')}</select>`;
       // แยกตามกะ → ในแต่ละกะแยกตามจุด (จุดตามตั้งค่าของกะนั้น + จุดที่มีเวรอยู่แล้ว)
@@ -988,16 +992,17 @@
           <button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
         <nav class="tabs mb-2">${POSITIONS.map(p => { const n = dayShifts.filter(s => s.position === p.id && s.userId).length, t = S.needOn(date, p.id); return `<a href="#" data-dpos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span><small class="${n < t && work ? 'warn-text' : 'muted'}">${n}/${t}</small></a>`; }).join('')}</nav>
         <div class="hol-bar mb-2">${hol ? `<span class="badge tone-warn">${U.icon('calendar')}วันหยุด: ${U.esc(hol.name)}</span><button class="btn btn-ghost btn-sm" id="rdHolEdit">แก้ไข</button><button class="btn btn-ghost btn-sm" id="rdHolDel">ยกเลิกวันหยุด</button>` : `<button class="btn btn-ghost btn-sm" id="rdHolAdd">${U.icon('calendar')} ตั้งวันนี้เป็นวันหยุด</button>`}</div>
+        ${(() => { const offs = staff.filter(a => S.staffOffReason(a.userId, date)); return offs.length ? `<div class="notice tone-warn small mb-2">${U.icon('user')}<span>ไม่สะดวกวันนี้: ${offs.map(a => `<b>${U.esc(S.chatName(a.userId))}</b>`).join(', ')}</span></div>` : ''; })()}
         ${draft ? '' : `<div class="notice tone-info small mb-2">${U.icon('lock')}<span>ตารางเดือนนี้ยืนยันแล้ว — กด “ปลดล็อกเพื่อแก้ไข” ที่หน้าตารางเวรก่อนเปลี่ยนคน</span></div>`}
         ${blocks}
         <p class="small muted mt-2 mb-0">ปรับเฉพาะวันนี้ได้ตามหน้างาน · 1 คนทำได้ 1 กะต่อวัน · จำนวนมาตรฐานของทุกวันตั้งที่ปุ่ม “ตั้งจำนวนคน”${pos === 'reception' ? ' · ↻ = อยู่จุดเดิมกับเวรก่อนหน้า' : ''}</p>`;
       const changed = (msg) => { U.toast(msg); render(); onChange(); };
       const run = (fn, msg) => { try { fn(); changed(msg); } catch (e) { U.toast(e.message, true); } };
       U.$$('[data-dpos]', m).forEach(a => a.onclick = (e) => { e.preventDefault(); pos = a.dataset.dpos; sessionStorage.setItem('roster-pos', pos); render(); onChange(); });
-      U.$$('.rd-sel', m).forEach(sel => sel.onchange = () => run(() => {
+      U.$$('.rd-sel', m).forEach(sel => sel.onchange = () => { const off = sel.value && S.staffOffReason(sel.value, date); if (off && !confirm(`${S.chatName(sel.value)} ${off} ต้องการให้อยู่เวรวันนี้หรือไม่?`)) return render(); run(() => {
         if (sel.dataset.id) S.updateShift(ym, sel.dataset.id, { userId: sel.value });
         else if (sel.value) S.addShift(ym, { date, shift: sel.dataset.shift, position: pos, location: sel.dataset.loc, userId: sel.value });
-      }, 'บันทึกการเปลี่ยนเวรแล้ว'));
+      }, 'บันทึกการเปลี่ยนเวรแล้ว'); });
       U.$$('[data-rm]', m).forEach(b => b.onclick = () => run(() => S.removeShift(ym, b.dataset.rm), 'ลบช่องเวรแล้ว'));
       const holDone = () => { render(); onChange(); };
       U.$('#rdHolAdd', m) && (U.$('#rdHolAdd', m).onclick = () => holidayDialog(ym, { date }, holDone));
@@ -1221,6 +1226,9 @@
   function staffingDialog(ym, pos, onSaved) {
     const m = U.modal('');
     const model = staffModel();
+    /* ฝ่ายที่จำนวนคนถูกแก้ในหน้าต่างนี้ (ไม่ได้แก้เลย = ฝ่ายที่เปิดอยู่) */
+    const sig = (x, p) => JSON.stringify(S.shiftDefs().map(d => LOCATIONS.map(l => +(((x[d.id] || {})[p] || {})[l.id]) || 0))), before = staffModel();
+    const touched = () => { const t = POSITIONS.filter(p => sig(model, p.id) !== sig(before, p.id)).map(p => p.id); return t.length ? t : [pos]; };
     const draw = () => {
       const r = S.roster(ym);
       U.$('.modal', m).innerHTML = `
@@ -1231,19 +1239,20 @@
         ${pos === 'reception' && S.work.sunMorningCovers !== false ? '<p class="small muted mt-1 mb-0">วันอาทิตย์: กะเช้ามีเฉพาะที่ฟิตเนส และกะบ่ายที่ฟิตเนสไม่ต้องเพิ่มคน (เปลี่ยนได้ที่ตั้งค่างาน)</p>' : ''}
         <div class="form-actions mt-2" style="border:0;padding-top:8px">
           <button class="btn btn-ghost" data-close>ยกเลิก</button>
-          <div class="right">${r && r.status === 'draft' ? `<button class="btn btn-soft" id="stSaveGen">บันทึก + จัดเวร${T.thMonth(ym)}ใหม่</button>` : ''}<button class="btn" id="stSave">บันทึก</button></div>
+          <div class="right">${r && r.status === 'draft' ? `<button class="btn btn-soft" id="stSaveGen">บันทึก + จัดเวรใหม่เฉพาะฝ่ายที่แก้</button>` : ''}<button class="btn" id="stSave">บันทึก</button></div>
         </div>`;
       staffTable(U.$('#sxHost', m), model, { positions: [pos] });
       U.$$('[data-spos]', m).forEach(a => a.onclick = (e) => { e.preventDefault(); pos = a.dataset.spos; draw(); });
       const save = (regen) => {
         try {
+          const which = touched();
           S.saveWorkSettings(staffValue(model));
-          if (regen) S.generateRoster(ym);
-          m.remove(); U.toast(regen ? 'บันทึกและจัดเวรใหม่แล้ว' : 'บันทึกจำนวนคนแล้ว — มีผลกับการจัดเวรครั้งถัดไป'); onSaved();
+          if (regen) S.generateRoster(ym, which);
+          m.remove(); U.toast(regen ? `บันทึกและจัดเวรฝ่าย${which.map(posTh).join(' ')}ใหม่แล้ว ฝ่ายอื่นคงเดิม` : 'บันทึกจำนวนคนแล้ว — มีผลกับการจัดเวรครั้งถัดไป'); onSaved();
         } catch (e) { U.toast(e.message, true); }
       };
       U.$('#stSave', m).onclick = () => save(false);
-      U.$('#stSaveGen', m) && (U.$('#stSaveGen', m).onclick = () => { if (confirm('จัดเวรเดือนนี้ใหม่ทั้งหมด? การแก้ไขด้วยมือจะหายไป')) save(true); });
+      U.$('#stSaveGen', m) && (U.$('#stSaveGen', m).onclick = () => { if (confirm(`จัดเวรฝ่าย${touched().map(posTh).join(' ')}ของเดือนนี้ใหม่? การแก้ไขด้วยมือของฝ่ายนี้จะหายไป ส่วนฝ่ายอื่นไม่เปลี่ยน`)) save(true); });
     };
     draw();
   }

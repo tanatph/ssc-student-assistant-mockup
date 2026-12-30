@@ -89,6 +89,7 @@ var CoreSync = (function () {
     if (p === 'reads') return (d.chatReads || {})[id];
     if (p === 'roster') return d.work.roster[id];
     if (p === 'sciro') return (d.work.sciRoster || {})[id];
+    if (p === 'soff') return (d.work.staffOff || {})[id];
     if (p === 'face') return d.work.faces[id];
     return undefined;
   }
@@ -101,6 +102,7 @@ var CoreSync = (function () {
     else if (p === 'reads') put(d.chatReads ||= {}, id);
     else if (p === 'roster') put(d.work.roster, id);
     else if (p === 'sciro') put(d.work.sciRoster ||= {}, id);
+    else if (p === 'soff') put(d.work.staffOff ||= {}, id);
     else if (p === 'face') put(d.work.faces, id);
   }
   /* server: ข้อมูลส่วนที่เปลี่ยนหลังรุ่น since — db = ข้อมูลจริง (มี _r), view = ข้อมูลที่ผู้ใช้คนนี้มีสิทธิ์เห็น */
@@ -112,7 +114,8 @@ var CoreSync = (function () {
       const recs = TABLES[t].get(view).filter(r => fresh[r.id]);
       if (recs.length) out.sets[t] = recs;
     });
-    Object.keys(m.revs || {}).forEach(k => { if (m.revs[k] > since) { const v = kvGet(view, k); out.kv[k] = v === undefined ? null : v; } });
+    Object.keys(m.revs || {}).forEach(k => { if (k.startsWith('soff:') && !(view.work && view.work.staffOff)) return;   // ไม่บอกนิสิตว่ามีการแก้วันที่ไม่สะดวกของใคร
+      if (m.revs[k] > since) { const v = kvGet(view, k); out.kv[k] = v === undefined ? null : v; } });
     (m.tombs || []).forEach(x => { if (x.r > since) out.del.push({ t: x.t, id: x.id }); });
     return out;
   }

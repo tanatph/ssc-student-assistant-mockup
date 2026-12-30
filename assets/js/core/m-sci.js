@@ -67,10 +67,7 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
     sciMine: (userId) => (cfg().members.find(m => m.userId === userId && !m.removed) || {}).id || null,
     /* เหตุผลที่อยู่เวรวันนั้นไม่ได้ ('' = สะดวก) */
     sciOff(id, date) {
-      const m = find(id); if (!m) return '';
-      if ((m.offDates || []).includes(date)) return 'ไม่สะดวกวันนี้';
-      const wd = U.weekday(date);
-      return (m.offDays || []).includes(wd) ? 'ไม่สะดวกทุกวัน' + ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'][wd] : '';
+      return S._offReason(find(id), date);
     },
     saveSciMember(p) {
       needAdmin();
@@ -84,12 +81,7 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
       need(userId || name.length >= 2, 'กรุณาใส่ชื่อ หรือเลือกบัญชีเจ้าหน้าที่');
       need(!userId || !c.members.some(x => !x.removed && x.userId === userId && x !== old), 'เจ้าหน้าที่คนนี้อยู่ในรายชื่อแล้ว');
       need(userId || !c.members.some(x => !x.removed && !x.userId && x.name === name && x !== old), 'มีชื่อนี้ในรายชื่อแล้ว');
-      const offDays = [...new Set((m.offDays || []).map(Number).filter(n => n >= 0 && n <= 6))].sort();
-      need(offDays.length < 7, 'เลือกไม่สะดวกครบทุกวันไม่ได้ — ถ้าพักเวรชั่วคราวให้ปิด “อยู่เวร” แทน');
-      const keep = U.dateKey(ctx.now() - 92 * 864e5);   // วันที่ผ่านมานานแล้วไม่ต้องเก็บ
-      const offDates = [...new Set((m.offDates || []).map(String))].filter(d => d >= keep).sort();
-      need(offDates.every(validDate), 'วันที่ไม่ถูกต้อง');
-      need(offDates.length <= 100, 'ใส่วันที่ไม่สะดวกได้ไม่เกิน 100 วันต่อคน');
+      const { offDays, offDates } = S._cleanOff(m);
       const rec = { userId, name, offDays, offDates, note: String(m.note || '').trim().slice(0, 120), active: m.active !== false };
       const u = userId && ctx.db().users.find(x => x.id === userId);
       if (u) rec.snap = u.name || S.chatName(u.id);   // กันชื่อหายเมื่อบัญชีถูกลบ
@@ -126,25 +118,7 @@ defineCoreModule(['saveSciShifts', 'saveSciMember', 'removeSciMember', 'generate
           if (p) { p.total++; p.per[shift] = (p.per[shift] || 0) + 1; p.last = date; p.tie = rnd(); }
         }
       }));
-      /* เกลี่ย: ส่งเวรต่อกันเป็นทอดจากคนที่มีมาก ไปคนที่มีน้อย (เฉพาะวันที่ผู้รับสะดวกและยังไม่มีเวร) */
-      const count = (id) => out.filter(s => s.who === id).length;
-      const path = (from, to) => {
-        const seen = { [from]: null }, q = [from];
-        while (q.length) {
-          const a = q.shift();
-          if (a === to) { const steps = []; for (let k = to; seen[k]; k = seen[k].from) steps.unshift({ s: seen[k].s, to: k }); return steps; }
-          P.forEach(b => { if (b.id in seen) return; const s = out.find(x => x.who === a && free(b.id, x.date)); if (s) { seen[b.id] = { from: a, s }; q.push(b.id); } });
-        }
-        return null;
-      };
-      for (let round = 0; round < 200; round++) {
-        const c = P.map(p => ({ id: p.id, n: count(p.id) })).sort((a, b) => b.n - a.n);
-        let steps = null;
-        for (let i = 0; i < c.length && !steps; i++) for (let j = c.length - 1; j > i && c[i].n - c[j].n > 1 && !steps; j--) steps = path(c[i].id, c[j].id);
-        if (!steps) break;
-        steps.forEach(x => { x.s.who = x.to; });
-      }
-      return out;
+      return S._evenOut(out, P.map(p => p.id), 'who', free);   // เกลี่ยให้เท่ากันที่สุดเท่าที่วันสะดวกเอื้อ
     },
     generateSciRoster(ym) {
       needAdmin();

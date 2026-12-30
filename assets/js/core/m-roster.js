@@ -105,7 +105,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
       st.shifts = WORK_DEFAULTS.shifts.map(x => Object.assign({}, x, (st.shifts || []).find(y => y && y.id === x.id)));
       st.staffingMorning ||= {};
       w.roster ||= {}; w.jobs ||= []; w.attendance ||= []; w.notifications ||= []; w.outbox ||= [];
-      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= []; w.holidays ||= {}; w.incidents ||= []; w.sci ||= {}; w.sciRoster ||= {};
+      w.reminded ||= {}; w.attSummary ||= {}; w.faces ||= {}; w.exits ||= []; w.certs ||= []; w.swaps ||= []; w.holidays ||= {}; w.incidents ||= []; w.sci ||= {}; w.sciRoster ||= {}; w.staffOff ||= {};
       w.cert = Object.assign({ directorName: '', directorTitle: 'ผู้อำนวยการศูนย์กีฬาสิรินธร', signature: null, autoIssue: false }, w.cert);
     },
     get work() { return W().settings; },
@@ -215,13 +215,14 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
       POSITIONS.forEach(p => {
         const staff = S.staffOf(p.id).map(a => ({ id: a.userId, total: 0, mins: 0, per: {}, last: null, tie: rnd() }));
         if (!staff.length) return;
+        const first = shifts.length;
         dates.forEach(date => {
           const used = new Set();   // 1 คน ไม่เกิน 1 กะต่อวัน
           const sun = S.sunRule(p.id, U.weekday(date));
           S.shiftsOn(date).forEach(def => {
             const want = S.staffingFor(def.id)[p.id] || {};
             const slots = Object.entries(sun ? S._sunNeed(want, def.id, S._sunPlan()) : want).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
-            const free = staff.filter(st => !used.has(st.id));
+            const free = staff.filter(st => !used.has(st.id) && !S.staffOffReason(st.id, date));
             const k = Math.min(slots.length, free.length);
             if (!k) return;
             // เฉลี่ยจำนวนเวรก่อน แล้วจึงเฉลี่ยชั่วโมง (กะเช้ายาวกว่า)
@@ -240,19 +241,29 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
             });
           });
         });
+        /* มีคนไม่สะดวกบางวัน → เกลี่ยจำนวนเวรอีกรอบ โดยเลี่ยงให้อยู่จุดเดิมติดกัน */
+        if (dates.some(d => staff.some(st => S.staffOffReason(st.id, d)))) {
+          const list = shifts.slice(first), of = (id) => list.filter(x => x.userId === id).sort((a, b) => a.date.localeCompare(b.date));
+          const near = (id, x) => { const l = of(id), before = l.filter(y => y.date < x.date).pop(), after = l.find(y => y.date > x.date); return (before && before.location === x.location ? 1 : 0) + (after && after.location === x.location ? 1 : 0); };
+          S._evenOut(list, staff.map(st => st.id), 'userId', (id, d) => !S.staffOffReason(id, d) && !list.some(x => x.date === d && x.userId === id), near);
+        }
       });
       return shifts;
     },
 
     roster: (ym) => W().roster[ym] || null,
     rosterMonths: () => Object.keys(W().roster).sort(),
-    generateRoster(ym) {
+    /* only = ฝ่ายเดียวหรือหลายฝ่าย → จัดใหม่เฉพาะฝ่ายนั้น ฝ่ายอื่นคงเดิมทุกช่อง (รวมที่แก้ด้วยมือ) · ไม่ระบุ = ทุกฝ่าย */
+    generateRoster(ym, only) {
       needAdmin();
       need(/^\d{4}-\d{2}$/.test(ym), 'เดือนไม่ถูกต้อง');
       const r = W().roster[ym];
       need(!r || r.status !== 'confirmed', 'เดือนนี้ยืนยันเวรแล้ว ต้องปลดล็อกก่อน');
-      W().roster[ym] = { status: 'draft', generatedAt: ctx.now(), shifts: S._generate(ym) };
-      return W().roster[ym];
+      const list = only == null ? null : [].concat(only);
+      need(!list || (list.length && list.every(x => POSITIONS.some(p => p.id === x))), 'ไม่พบฝ่ายที่เลือก');
+      const fresh = S._generate(ym);
+      if (r && list) return W().roster[ym] = Object.assign({}, r, { generatedAt: ctx.now(), shifts: r.shifts.filter(s => !list.includes(s.position)).concat(fresh.filter(s => list.includes(s.position))) });
+      return W().roster[ym] = { status: 'draft', generatedAt: ctx.now(), shifts: fresh };
     },
     updateShift(ym, shiftId, patch) {
       needAdmin();
@@ -287,6 +298,13 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
         const k = s.date + s.userId;
         if (byDayUser[k]) out.push({ type: 'double', shift: s, text: `${S.chatName(s.userId)} มีเวรซ้ำ 2 ช่องในวันที่ ${+s.date.slice(8)}` });
         byDayUser[k] = 1;
+        const off = S.staffOffReason(s.userId, s.date);
+        if (off) out.push({ type: 'off', shift: s, text: `${S.chatName(s.userId)} มีเวรวันที่ ${+s.date.slice(8)} แต่${off}` });
+      });
+      /* วันที่คนไม่พอเพราะมีคนไม่สะดวก */
+      POSITIONS.forEach(p => {
+        const staff = S.staffOf(p.id), days = U.monthDates(ym).filter(d => S.isWorkDay(d) && staff.some(a => S.staffOffReason(a.userId, d)) && r.shifts.filter(s => s.date === d && s.position === p.id && s.userId).length < S.needOn(d, p.id));
+        if (days.length) out.push({ type: 'short', text: `ฝ่าย${p.th}: คนไม่พอเพราะมีคนไม่สะดวก วันที่ ${days.map(d => +d.slice(8)).join(', ')}` });
       });
       POSITIONS.forEach(p => {
         const list = r.shifts.filter(s => s.position === p.id && s.userId).sort((a, b) => a.date.localeCompare(b.date) || S.shiftOrder(a) - S.shiftOrder(b));

@@ -122,6 +122,8 @@ function buildDemoDb(hash) {
   const thisMonth = U.dateKey(Date.now()).slice(0, 7), prev = U.addMonth(thisMonth, -1), next = U.addMonth(thisMonth, 1), next2 = U.addMonth(thisMonth, 2);
   // ตัวอย่างกะเช้า (12:30–20:30) — ระบบจริงแอดมินตั้งจำนวนเองที่ "ตั้งจำนวนคน"
   db.work.settings.staffingMorning = { reception: { fitness: 1 }, trainer: { fitness: 1 }, lifeguard: { aquatic: 1 } };
+  // ตัวอย่างวันที่นิสิตไม่สะดวก (เห็นเฉพาะแอดมิน)
+  asAdmin(() => { const R = S.staffOf('reception'), L = S.staffOf('lifeguard'); S.setStaffOff(R[1].userId, { offDays: [2], note: 'มีเรียนถึงหนึ่งทุ่ม' }); S.setStaffOff(R[4].userId, { offDates: [next + '-12', next + '-13', next2 + '-04'] }); S.setStaffOff(L[0].userId, { offDays: [1, 3] }); });
   // เดือนก่อน/เดือนนี้/เดือนหน้า ยืนยันแล้ว (ลองแลกเวรได้) · เดือนถัดไปอีกเป็นฉบับร่าง (ลองจัดเวรได้)
   [prev, thisMonth, next].forEach(ym => { db.work.roster[ym] = { status: 'confirmed', generatedAt: U.at(ym + '-01', '09:00') - 7 * 864e5, confirmedAt: U.at(ym + '-01', '09:00') - 5 * 864e5, confirmedBy: adminId, shifts: S._generate(ym) }; });
   db.work.roster[next2] = { status: 'draft', generatedAt: Date.now() - 36e5, shifts: S._generate(next2) };
