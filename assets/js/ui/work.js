@@ -893,8 +893,8 @@
           ${calendar(ym, d => {
             const list = r.shifts.filter(s => s.date === d && s.position === pos).sort(byShift);
             const filled = list.filter(s => s.userId);
-            const work = S.isWorkDay(d);
-            if (!list.length && !work) return '';
+            const work = S.isWorkDay(d), perDay = S.needOn(d, pos);
+            if (!list.length && (!work || !perDay)) return '';
             return `<div class="rc-list">${list.map(s => `<span class="rc-chip shc-${S.shiftDef(s).id} ${s.userId ? '' : 'empty'} ${issueIds.has(s.id) ? 'warn' : ''}" title="${S.shiftLabel(s)} · ${U.esc(T.locName(s.location))}${swappedIds.has(s.id) ? ' · แลกเวรแล้ว' : ''}">${U.locIcon(s.location)}${s.userId ? U.avatar(s.userId, 16, 'av-xs') : ''}<span class="nm">${swappedIds.has(s.id) ? '⇄ ' : ''}${s.userId ? U.esc(S.chatName(s.userId)) : 'ว่าง'}</span></span>`).join('')}</div>
               <span class="rc-count ${filled.length < perDay && work ? 'short' : ''}">${filled.length}/${perDay}</span>`;
           }, true)}
@@ -951,7 +951,7 @@
       const select = (s, loc, sh) => `<select class="input rd-sel" data-id="${s ? s.id : ''}" data-loc="${loc}" data-shift="${sh}"><option value="">— ว่าง —</option>${staff.map(a => `<option value="${a.userId}" ${s && s.userId === a.userId ? 'selected' : ''}>${U.esc(label(a, s, loc))}</option>`).join('')}</select>`;
       // แยกตามกะ → ในแต่ละกะแยกตามจุด (จุดตามตั้งค่าของกะนั้น + จุดที่มีเวรอยู่แล้ว)
       const blocks = S.shiftDefs().map(def => {
-        const need = S.staffingFor(def.id)[pos] || {};
+        const need = S.staffingOn(date, def.id, pos), covered = def.id !== 'morning' && S.sunCovered(date, pos);
         const inShift = mine.filter(s => S.shiftDef(s).id === def.id);
         const locs = [...new Set(Object.keys(need).concat(inShift.map(s => s.location)))];
         const total = Object.values(need).reduce((a, b) => a + b, 0), filledAll = inShift.filter(s => s.userId).length;
@@ -979,13 +979,14 @@
         return `<div class="rd-shift">
           <div class="rd-shift-head">${SH_TAG(def.id)}<b>${def.name}</b><span class="muted small">${def.start}–${def.end} น. · สายหลัง ${def.late} น.</span><small class="${filledAll < total && work ? 'warn-text' : 'muted'}">${filledAll}/${total} คน</small></div>
           <div class="rd-list">${groups || `<p class="muted small mb-0">ไม่มีเวร${def.name}ของฝ่ายนี้ในวันนี้</p>`}</div>
+          ${covered && +(S.staffingFor(def.id)[pos] || {}).fitness ? `<p class="muted small mb-0">ฟิตเนสมีธุรการกะเช้าแล้ว ${def.name}ที่ฟิตเนสไม่ต้องเพิ่มคน</p>` : ''}
           ${draft && otherLocs.length ? `<div class="flex mt-1"><select class="input" data-newloc="${def.id}" style="flex:1;min-height:40px">${otherLocs.map(l => `<option value="${l.id}">${l.name}</option>`).join('')}</select><button class="btn btn-soft btn-sm" data-addloc="${def.id}">+ เพิ่มคน${def.name}ที่จุดอื่น</button></div>` : ''}
         </div>`;
       }).join('');
       U.$('.modal', m).innerHTML = `
         <div class="flex between mb-1"><div><h3 class="mb-0">${T.thDate(date)}</h3><span class="small muted">${work ? S.shiftsText() : hol ? `วันหยุด: <b>${U.esc(hol.name)}</b> — เพิ่มเวรพิเศษได้` : 'วันหยุดประจำสัปดาห์ — เพิ่มเวรพิเศษได้'}</span></div>
           <button class="btn btn-ghost btn-icon btn-sm" data-close aria-label="ปิด">${U.icon('x')}</button></div>
-        <nav class="tabs mb-2">${POSITIONS.map(p => { const n = dayShifts.filter(s => s.position === p.id && s.userId).length, t = S.perDay(p.id); return `<a href="#" data-dpos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span><small class="${n < t && work ? 'warn-text' : 'muted'}">${n}/${t}</small></a>`; }).join('')}</nav>
+        <nav class="tabs mb-2">${POSITIONS.map(p => { const n = dayShifts.filter(s => s.position === p.id && s.userId).length, t = S.needOn(date, p.id); return `<a href="#" data-dpos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span><small class="${n < t && work ? 'warn-text' : 'muted'}">${n}/${t}</small></a>`; }).join('')}</nav>
         <div class="hol-bar mb-2">${hol ? `<span class="badge tone-warn">${U.icon('calendar')}วันหยุด: ${U.esc(hol.name)}</span><button class="btn btn-ghost btn-sm" id="rdHolEdit">แก้ไข</button><button class="btn btn-ghost btn-sm" id="rdHolDel">ยกเลิกวันหยุด</button>` : `<button class="btn btn-ghost btn-sm" id="rdHolAdd">${U.icon('calendar')} ตั้งวันนี้เป็นวันหยุด</button>`}</div>
         ${draft ? '' : `<div class="notice tone-info small mb-2">${U.icon('lock')}<span>ตารางเดือนนี้ยืนยันแล้ว — กด “ปลดล็อกเพื่อแก้ไข” ที่หน้าตารางเวรก่อนเปลี่ยนคน</span></div>`}
         ${blocks}
@@ -1177,7 +1178,7 @@
     const posTot = (sh, pos) => Object.values((model[sh] || {})[pos] || {}).reduce((a, b) => a + (+b || 0), 0);
     const locsOf = (pos) => LOCATIONS.filter(l => defs.some(d => get(d.id, pos, l.id)) || (extra[pos] || []).includes(l.id));
     // ต้องใช้คนสูงสุดต่อวัน (วันที่มีหลายกะ = รวมทุกกะของวันนั้น เพราะ 1 คนทำได้ 1 กะต่อวัน)
-    const maxNeed = (pos) => Math.max(0, ...[0, 1, 2, 3, 4, 5, 6].map(wd => defs.filter(d => daysOf(d.id).includes(wd)).reduce((n, d) => n + posTot(d.id, pos), 0)));
+    const maxNeed = (pos) => Math.max(0, ...[0, 1, 2, 3, 4, 5, 6].map(wd => defs.filter(d => daysOf(d.id).includes(wd)).reduce((n, d) => n + (S.sunRule(pos, wd) ? Object.values(S._sunNeed((model[d.id] || {})[pos], d.id, daysOf('morning').includes(0) && get('morning', pos, 'fitness') > 0)).reduce((a, b) => a + (+b || 0), 0) : posTot(d.id, pos)), 0)));
     const posHead = (p) => { const need = maxNeed(p.id), have = S.staffOf(p.id).length;
       return `<span class="sx-name">${U.icon(p.icon)}<b>${p.th}</b></span><small class="${need > have ? 'warn-text' : 'muted'}">มีนิสิต ${have} คน${need > have ? ` · ต้องใช้ ${need} คน/วัน ไม่พอ บางช่องจะว่าง` : need ? ` · ใช้สูงสุด ${need} คน/วัน` : ''}</small>`; };
     const step = (sh, pos, loc) => { const k = `${sh}|${pos}|${loc}`, n = get(sh, pos, loc);
@@ -1227,6 +1228,7 @@
         <p class="small muted">จำนวนคนของแต่ละฝ่าย แยกตามกะ ที่ใช้จัดเวรอัตโนมัติทุกวันทำงาน (ตั้งทุกฝ่ายพร้อมกันได้ที่ <a href="#/admin/worksettings">ตั้งค่างาน</a>) — ถ้าเฉพาะบางวันต้องการมาก/น้อยกว่านี้ ให้ปรับในหน้าต่างของวันนั้น</p>
         <nav class="tabs mb-2">${POSITIONS.map(p => `<a href="#" data-spos="${p.id}" class="${p.id === pos ? 'active' : ''}">${U.icon(p.icon)}<span>${p.th}</span></a>`).join('')}</nav>
         <div id="sxHost"></div>
+        ${pos === 'reception' && S.work.sunMorningCovers !== false ? '<p class="small muted mt-1 mb-0">วันอาทิตย์: กะเช้ามีเฉพาะที่ฟิตเนส และกะบ่ายที่ฟิตเนสไม่ต้องเพิ่มคน (เปลี่ยนได้ที่ตั้งค่างาน)</p>' : ''}
         <div class="form-actions mt-2" style="border:0;padding-top:8px">
           <button class="btn btn-ghost" data-close>ยกเลิก</button>
           <div class="right">${r && r.status === 'draft' ? `<button class="btn btn-soft" id="stSaveGen">บันทึก + จัดเวร${T.thMonth(ym)}ใหม่</button>` : ''}<button class="btn" id="stSave">บันทึก</button></div>
@@ -1660,7 +1662,8 @@
         </div>
         <div class="card span-12"><div class="flex between mb-1"><h3 class="mb-0">จำนวนคนต่อวัน แยกฝ่าย แยกกะ</h3><span class="small muted">ใช้ตอนจัดเวรอัตโนมัติ · 1 คนทำได้ 1 กะต่อวัน</span></div>
           <p class="small muted">กด + / − หรือพิมพ์จำนวนคนของแต่ละจุดในแต่ละกะ · เพิ่มจุดให้ฝ่ายได้ที่ “+ เพิ่มจุดปฏิบัติงาน” · กะไหนทำงานวันไหน ตั้งที่ตาราง “กะทำงาน” ด้านบน (เช่น วันอาทิตย์มีแต่กะเช้า)</p>
-          <div id="stTable"></div></div>
+          <div id="stTable"></div>
+          <div class="checks mt-2" style="grid-template-columns:1fr"><label><input type="checkbox" name="sunMorningCovers" ${w.sunMorningCovers !== false ? 'checked' : ''}> วันอาทิตย์ ฝ่ายธุรการมีกะเช้าเฉพาะที่ฟิตเนส และกะบ่ายที่ฟิตเนสไม่ต้องเพิ่มคน (จุดอื่นมีกะบ่ายตามปกติ)</label></div></div>
         <div class="span-12"><button class="btn">บันทึกการตั้งค่า</button></div>
       </form>
       <div class="card mt-3"><h3>ใบหน้าที่ลงทะเบียน</h3>
@@ -1689,7 +1692,7 @@
       S.saveWorkSettings({
         shifts,
         reminderTime: f.reminderTime.value, ...staffValue(stModel), geo: { lat, lng, radius: +f.radius.value },
-        allowOutside: f.allowOutside.checked, faceThreshold: +f.faceThreshold.value, outDeadline: f.outDeadline.value || '21:00', signerTitle: f.signerTitle.value.trim()
+        sunMorningCovers: f.sunMorningCovers.checked, allowOutside: f.allowOutside.checked, faceThreshold: +f.faceThreshold.value, outDeadline: f.outDeadline.value || '21:00', signerTitle: f.signerTitle.value.trim()
       });
       U.toast('บันทึกการตั้งค่าแล้ว — ตารางเวรที่สร้างใหม่จะใช้ค่านี้');
     };

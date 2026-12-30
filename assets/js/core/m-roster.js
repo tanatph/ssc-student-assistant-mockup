@@ -74,6 +74,7 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
       lifeguard: { aquatic: 3 }                                         // ชีวภัยทางน้ำ 3 คน
     },
     staffingMorning: {},                       // จำนวนคนต่อจุดต่อวัน (กะเช้า) — ตั้งที่ปุ่ม "ตั้งจำนวนคน"
+    sunMorningCovers: true,                    // วันอาทิตย์ ธุรการ: กะเช้าเฉพาะฟิตเนส → กะบ่ายที่ฟิตเนสไม่ต้องเพิ่มคน
     geo: { lat: 14.1062, lng: 100.9907, radius: 500 },   // ⚠ พิกัดตัวอย่าง ตั้งค่าจริงในหน้า "ตั้งค่างาน"
     allowOutside: false,
     faceThreshold: 0.5,
@@ -134,6 +135,26 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
     /* จุดปฏิบัติงานของฝ่าย (รวมทุกกะ) */
     posLocs: (pos) => [...new Set(W().settings.shifts.flatMap(d => Object.keys(S.staffingFor(d.id)[pos] || {})))],
     perDay: (pos, shiftId) => (shiftId ? [shiftId] : W().settings.shifts.map(d => d.id)).reduce((n, id) => n + Object.values(S.staffingFor(id)[pos] || {}).reduce((a, b) => a + b, 0), 0),
+    /* วันอาทิตย์ ฝ่ายธุรการ: กะเช้ามีเฉพาะที่ฟิตเนส และเมื่อฟิตเนสมีคนกะเช้าแล้ว (อยู่ยาวถึงปิด) กะบ่ายที่ฟิตเนสไม่ต้องเพิ่มคน
+       จุดอื่นมีกะบ่ายตามปกติ · เปิด/ปิดที่ "ตั้งค่างาน" */
+    sunRule: (pos, wd) => W().settings.sunMorningCovers !== false && pos === 'reception' && wd === 0,
+    _sunNeed(need, shiftId, covered) {
+      return Object.fromEntries(Object.entries(need || {}).filter(([loc]) => shiftId === 'morning' ? loc === 'fitness' : !(covered && loc === 'fitness')));
+    },
+    _sunPlan: () => S.shiftDays('morning').includes(0) && +(S.staffingFor('morning').reception || {}).fitness > 0,
+    /* ดูจากเวรจริงของวันนั้นก่อน · ยังไม่มีเวรในตาราง → ดูจากจำนวนคนที่ตั้งไว้ */
+    sunCovered(date, pos) {
+      if (!S.sunRule(pos, U.weekday(date))) return false;
+      const r = W().roster[date.slice(0, 7)], day = r ? r.shifts.filter(s => s.date === date && s.position === pos) : [];
+      return day.length ? day.some(s => s.shift === 'morning' && s.location === 'fitness') : S._sunPlan();
+    },
+    /* จำนวนคนต่อจุดที่ต้องมีจริงของกะนั้นในวันนั้น { จุด: จำนวน } */
+    staffingOn(date, shiftId, pos) {
+      if (S.isWorkDay(date) && !S.shiftsOn(date).some(d => d.id === shiftId)) return {};
+      const need = S.staffingFor(shiftId)[pos] || {};
+      return S.sunRule(pos, U.weekday(date)) ? S._sunNeed(need, shiftId, S.sunCovered(date, pos)) : need;
+    },
+    needOn: (date, pos) => W().settings.shifts.reduce((n, d) => n + Object.values(S.staffingOn(date, d.id, pos)).reduce((a, b) => a + (+b || 0), 0), 0),
     /* เวลาเลิกงานช้าสุดของวัน (ใช้ตัดสินว่าวันนั้นจบแล้ว) */
     dayEnd: () => W().settings.shifts.reduce((m, d) => d.end > m ? d.end : m, '00:00'),
     /* ---------- วันหยุด (แอดมินเพิ่ม/แก้ไขได้) — { 'YYYY-MM-DD': { name } } ---------- */
@@ -196,8 +217,10 @@ defineCoreModule(['saveWorkSettings', 'setHoliday', 'removeHoliday', 'setHoliday
         if (!staff.length) return;
         dates.forEach(date => {
           const used = new Set();   // 1 คน ไม่เกิน 1 กะต่อวัน
+          const sun = S.sunRule(p.id, U.weekday(date));
           S.shiftsOn(date).forEach(def => {
-            const slots = Object.entries(S.staffingFor(def.id)[p.id] || {}).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
+            const want = S.staffingFor(def.id)[p.id] || {};
+            const slots = Object.entries(sun ? S._sunNeed(want, def.id, S._sunPlan()) : want).flatMap(([loc, n]) => Array(+n || 0).fill(loc));
             const free = staff.filter(st => !used.has(st.id));
             const k = Math.min(slots.length, free.length);
             if (!k) return;
